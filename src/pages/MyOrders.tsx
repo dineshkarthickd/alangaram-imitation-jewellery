@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, ArrowLeft, Copy, Star, ChevronDown, Check, X } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
+import { parsePrice, formatPrice } from '../utils/price';
 
 const MyOrders = () => {
   const { currentUser } = useAuth();
@@ -294,7 +295,7 @@ const MyOrders = () => {
                 <ChevronDown size={16} className={`md:w-[20px] md:h-[20px] text-charcoal/40 transition-transform duration-300 ${showPrice ? 'rotate-180' : ''}`} />
               </div>
               {showPrice && (() => {
-                const unitPrice = Number(String(selectedItem.price).replace(/[^0-9.]/g, '')) || 0;
+                const unitPrice = parsePrice(selectedItem.price);
                 const qty = Number(selectedItem.quantity) || 1;
                 const lineTotal = unitPrice * qty;
                 const shippingCost = Number(selectedItem.originalOrder?.shippingCost) || 0;
@@ -303,20 +304,20 @@ const MyOrders = () => {
                 return (
                   <div className="p-3 md:p-4 bg-[#FAF8F5] text-[11px] md:text-sm text-charcoal/80 animate-fade-in w-full min-w-0">
                     <div className="flex justify-between mb-1.5 md:mb-2">
-                      <span>Item Price ({selectedItem.price} × {qty})</span>
-                      <span className="font-medium text-charcoal">₹ {lineTotal}</span>
+                      <span>Item Price (₹ {formatPrice(selectedItem.price)} × {qty})</span>
+                      <span className="font-medium text-charcoal">₹ {lineTotal.toLocaleString('en-IN')}</span>
                     </div>
                     
                     <div className="flex justify-between mb-3 md:mb-4 border-b border-charcoal/10 pb-3 md:pb-4">
                       <span>Shipping Fee</span>
                       <span className={shippingCost === 0 ? "text-green-600 font-medium" : "font-medium text-charcoal"}>
-                        {shippingCost === 0 ? "FREE" : `₹ ${shippingCost}`}
+                        {shippingCost === 0 ? "FREE" : `₹ ${shippingCost.toLocaleString('en-IN')}`}
                       </span>
                     </div>
 
                     <div className="flex justify-between font-bold text-charcoal text-[13px] md:text-base">
                       <span>Order Total</span>
-                      <span>₹ {orderTotal}</span>
+                      <span>₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</span>
                     </div>
                     
                     <p className="text-[10px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
@@ -466,9 +467,9 @@ const MyOrders = () => {
                       <h3 className="font-serif text-[11px] md:text-base text-charcoal mb-0.5 md:mb-1 line-clamp-1">{product.name}</h3>
                       <div className="flex items-center gap-1.5 md:gap-2">
                         {product.hasOffer && (
-                          <span className="text-charcoal/40 text-[9px] md:text-[11px] line-through">₹ {product.basePrice}</span>
+                          <span className="text-charcoal/40 text-[9px] md:text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
                         )}
-                        <p className="text-[#C4A47C] font-semibold text-[11px] md:text-[13px] tracking-wide">₹ {product.finalPrice}</p>
+                        <p className="text-[#C4A47C] font-semibold text-[11px] md:text-[13px] tracking-wide">₹ {formatPrice(product.finalPrice)}</p>
                       </div>
                     </div>
                   </Link>
@@ -529,7 +530,7 @@ const MyOrders = () => {
 
               {/* Price & Status (Right Side) */}
               {(() => {
-                const unitPrice = Number(String(item.price).replace(/[^0-9.]/g, '')) || 0;
+                const unitPrice = parsePrice(item.price);
                 const qty = Number(item.quantity) || 1;
                 const lineTotal = unitPrice * qty;
                 const orderTotal = item.originalOrder?.totalAmount ?? lineTotal;
@@ -540,8 +541,8 @@ const MyOrders = () => {
                 return (
                   <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[220px] flex-shrink-0 border-t md:border-t-0 border-charcoal/10 pt-3 md:pt-0 mt-2 md:mt-0 min-w-0">
                     <div className="flex flex-col items-start md:items-end mb-0 md:mb-2">
-                      <p className="font-semibold text-charcoal text-[13px] md:text-sm">₹ {lineTotal}</p>
-                      <p className="text-[10px] md:text-xs text-charcoal/50">Order Total: ₹ {orderTotal}</p>
+                      <p className="font-semibold text-charcoal text-[13px] md:text-sm">₹ {lineTotal.toLocaleString('en-IN')}</p>
+                      <p className="text-[10px] md:text-xs text-charcoal/50">Order Total: ₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</p>
                     </div>
                     <div className="text-right flex flex-col items-end min-w-0">
                       {item.originalOrder?.trackingId && !isFailedOrCancelled && (
@@ -646,9 +647,9 @@ const MyOrders = () => {
                     <h3 className="font-serif text-[11px] md:text-base text-charcoal mb-0.5 md:mb-1 line-clamp-1">{product.name}</h3>
                     <div className="flex items-center gap-1.5 md:gap-2">
                       {product.hasOffer && (
-                        <span className="text-charcoal/40 text-[9px] md:text-[11px] line-through">₹ {product.basePrice}</span>
+                        <span className="text-charcoal/40 text-[9px] md:text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
                       )}
-                      <p className="text-[#C4A47C] font-semibold text-[11px] md:text-[13px] tracking-wide">₹ {product.finalPrice}</p>
+                      <p className="text-[#C4A47C] font-semibold text-[11px] md:text-[13px] tracking-wide">₹ {formatPrice(product.finalPrice)}</p>
                     </div>
                   </div>
                 </Link>

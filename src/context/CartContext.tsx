@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { parsePrice } from '../utils/price';
 
 export interface CartItem {
   id: string | number;
@@ -176,9 +177,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const cartCount = cartItems.reduce((total, item) => total + item.quantity, 0);
 
-  // Helper to parse string prices like "₹ 4,999" into numbers for calculation
-  const parsePrice = (priceStr: string) => parseInt(priceStr.replace(/\D/g, '')) || 0;
-  
   const cartTotal = cartItems.reduce((total, item) => total + (parsePrice(item.price) * item.quantity), 0);
 
   return (

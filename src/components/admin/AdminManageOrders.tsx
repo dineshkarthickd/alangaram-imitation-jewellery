@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { parsePrice, formatPrice } from '../../utils/price';
 
 const AdminManageOrders = () => {
   const { currentUser } = useAuth();
@@ -199,7 +200,7 @@ const AdminManageOrders = () => {
 
       // Table for Items
       const tableData = enrichedItems.map((item: any, index: number) => {
-        const priceNum = Number(String(item.price || 0).replace(/[^0-9.]/g, ''));
+        const priceNum = parsePrice(item.price);
         const qtyNum = Number(item.quantity || 1);
         
         return [
@@ -240,7 +241,7 @@ const AdminManageOrders = () => {
       // @ts-ignore
       docPdf.text('TOTAL:', 14, finalY + 6);
       
-      const totalNum = Number(String(order.totalAmount || 0).replace(/[^0-9.]/g, ''));
+      const totalNum = parsePrice(order.totalAmount);
       docPdf.text(`Rs. ${totalNum.toLocaleString('en-IN')}`, pageWidth - 14, finalY + 6, { align: 'right' });
       
       docPdf.line(14, finalY + 8, pageWidth - 14, finalY + 8);
@@ -499,7 +500,7 @@ const AdminManageOrders = () => {
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] uppercase tracking-widest text-charcoal/50">Amount</p>
-                <p className="text-[10px] md:text-sm font-medium text-charcoal">₹{selectedAdminOrder.totalAmount}</p>
+                <p className="text-[10px] md:text-sm font-medium text-charcoal">₹{formatPrice(selectedAdminOrder.totalAmount)}</p>
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] uppercase tracking-widest text-charcoal/50">Payment Mode</p>
@@ -710,7 +711,7 @@ const AdminManageOrders = () => {
                   </div>
                 </div>
                 <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[260px] flex-shrink-0 min-w-0">
-                  <p className="font-semibold text-charcoal text-[12px] md:text-sm md:mb-2">₹{order.totalAmount}</p>
+                  <p className="font-semibold text-charcoal text-[12px] md:text-sm md:mb-2">₹{formatPrice(order.totalAmount)}</p>
                   <div className="text-right min-w-0">
                     <div className="flex flex-col items-end gap-1 text-[10px] md:text-xs font-medium">
                       {order.stockIssue && (

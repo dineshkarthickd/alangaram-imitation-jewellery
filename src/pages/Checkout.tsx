@@ -6,6 +6,7 @@ import { collection, addDoc, doc, serverTimestamp, getDoc } from 'firebase/fires
 import { db } from '../config/firebase';
 import { ShoppingBag, AlertCircle, CheckCircle2, ChevronRight, ChevronDown, Loader2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { parsePrice, formatPrice } from '../utils/price';
 
 declare global {
   interface Window {
@@ -191,8 +192,8 @@ const Checkout = () => {
         const docId = String((item as any).productId ?? item.id);
         const productData = productDocs.get(docId);
         const livePriceStr = String(productData.finalPrice || '');
-        const livePrice = Number(livePriceStr.replace(/[^0-9.]/g, ''));
-        const itemPrice = Number(String(item.price).replace(/[^0-9.]/g, ''));
+        const livePrice = parsePrice(livePriceStr);
+        const itemPrice = parsePrice(item.price);
         if (livePrice !== itemPrice) {
           pricesChanged = true;
           updateItemPrice(item.id, livePriceStr.startsWith('₹') ? livePriceStr : `₹ ${livePrice}`);
@@ -692,7 +693,7 @@ const Checkout = () => {
                   )}
                   <p className="text-charcoal/50 text-[10px] md:text-xs mt-0.5 md:mt-1">Qty: {item.quantity}</p>
                 </div>
-                <p className="font-medium text-charcoal text-[11px] md:text-sm whitespace-nowrap">{item.price}</p>
+                <p className="font-medium text-charcoal text-[11px] md:text-sm whitespace-nowrap">₹ {formatPrice(item.price)}</p>
               </div>
             ))}
           </div>
@@ -700,7 +701,7 @@ const Checkout = () => {
           <div className="border-t border-charcoal/10 pt-4 md:pt-6 space-y-3 md:space-y-4 mb-6 md:mb-8">
             <div className="flex justify-between text-charcoal/60 text-[11px] md:text-sm">
               <span>Subtotal</span>
-              <span>₹ {cartTotal}</span>
+              <span>₹ {cartTotal.toLocaleString('en-IN')}</span>
             </div>
             <div className="flex justify-between text-charcoal/60 text-[11px] md:text-sm">
               <span>Shipping</span>
@@ -708,13 +709,13 @@ const Checkout = () => {
                 <span className="text-charcoal/80 font-medium">WhatsApp Required</span>
               ) : (
                 <span className={shippingCost === 0 ? "text-green-600 font-medium" : "text-charcoal/80 font-medium"}>
-                  {formData.state ? (shippingCost === 0 ? "FREE" : `₹ ${shippingCost}`) : "Select State"}
+                  {formData.state ? (shippingCost === 0 ? "FREE" : `₹ ${shippingCost.toLocaleString('en-IN')}`) : "Select State"}
                 </span>
               )}
             </div>
             <div className="flex justify-between text-lg md:text-xl font-serif text-charcoal pt-3 md:pt-4 border-t border-charcoal/5">
               <span>Total</span>
-              <span>₹ {finalAmountWithShipping}</span>
+              <span>₹ {finalAmountWithShipping.toLocaleString('en-IN')}</span>
             </div>
           </div>
 
