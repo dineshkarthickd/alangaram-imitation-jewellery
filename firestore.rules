@@ -64,15 +64,7 @@ service cloud.firestore {
 
       allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
 
-      allow update: if isAdmin() || (
-        request.auth != null && 
-        resource.data.userId == request.auth.uid &&
-        resource.data.status in ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'] &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
-        request.resource.data.status in ['Payment Failed', 'Payment Cancelled', 'Payment Timeout']
-      );
-
-      allow delete: if isAdmin(); 
+      allow update, delete: if isAdmin(); 
     }
   }
 }

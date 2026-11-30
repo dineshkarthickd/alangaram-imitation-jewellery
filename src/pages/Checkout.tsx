@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-import { collection, addDoc, doc, updateDoc, serverTimestamp, getDoc } from 'firebase/firestore';
+import { collection, addDoc, doc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { ShoppingBag, AlertCircle, CheckCircle2, ChevronRight, ChevronDown, Loader2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -281,16 +281,21 @@ const Checkout = () => {
                 const verifyData = await verifyRes.json();
                 
                 if (verifyRes.ok && verifyData.success) {
+                  paymentSuccessOccurred = true;
                   clearCart();
                   setOrderSuccess(true);
                   fireSuccessConfetti();
                 } else {
-                  alert(verifyData.error || "Payment verification failed! Please contact support.");
+                  const errorMsg = verifyData.error || "Payment verification failed! Please contact support.";
+                  reportOrderEvent(docRef.id, 'verification_failed', errorMsg);
+                  alert(errorMsg);
                   console.error("Verification failed:", verifyData);
                 }
-              } catch (e) {
+              } catch (e: any) {
                 console.error("Failed to verify payment:", e);
-                alert("Network error during payment verification.");
+                const errorMsg = e?.message || "Network error during payment verification.";
+                reportOrderEvent(docRef.id, 'verification_failed', errorMsg);
+                alert(errorMsg);
               }
             },
             prefill: {
@@ -321,17 +326,46 @@ const Checkout = () => {
             },
             modal: {
               ondismiss: async function () {
-                const newStatus = paymentFailedOccurred ? 'Payment Failed' : 'Payment Cancelled';
-                await updateDoc(doc(db, 'orders', docRef.id), { status: newStatus }).catch(console.error);
+                if (!paymentSuccessOccurred) {
+                  reportOrderEvent(
+                    docRef.id,
+                    'checkout_closed',
+                    paymentFailedOccurred ? 'Payment failed in modal' : 'Customer dismissed checkout modal'
+                  );
+                }
               }
             }
           };
           
           let paymentFailedOccurred = false;
+          let paymentSuccessOccurred = false;
+          const reportOrderEvent = async (firebaseOrderId: string, event: 'payment_failed' | 'checkout_closed' | 'verification_failed', detail?: string) => {
+            try {
+              const token = await currentUser?.getIdToken();
+              if (!token) return;
+              await fetch('/api/order-event', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                  firebase_order_id: firebaseOrderId,
+                  event,
+                  detail
+                })
+              });
+            } catch (err) {
+              console.error('Failed to report order event:', err);
+            }
+          };
+
           const rzp1 = new window.Razorpay(options);
-          rzp1.on('payment.failed', function (_err: any) {
+          rzp1.on('payment.failed', function (errResp: any) {
             paymentFailedOccurred = true;
-            setOrderError("Payment failed. Please try again.");
+            const description = errResp?.error?.description || errResp?.error?.reason || 'Payment failed';
+            setOrderError(`Payment failed: ${description}. Please try again.`);
+            reportOrderEvent(docRef.id, 'payment_failed', description);
           });
           rzp1.open();
         } else {
