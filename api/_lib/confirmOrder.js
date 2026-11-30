@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './firebaseAdmin.js';
-import { sendOrderEmail, sendTelegramOrderAlert } from './notify.js';
+import { sendOrderEmail, sendTelegramOrderAlert, sendTelegramIssueAlert } from './notify.js';
 
 export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayPaymentId, paidAmountPaise, source, expectedUserId }) {
   if (!adminDb) {
@@ -54,10 +54,15 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
     // Verify paid amount if provided
     if (paidAmountPaise != null) {
       const expectedPaise = Math.round(Number(orderData.totalAmount) * 100);
-      if (Number(paidAmountPaise) !== expectedPaise) {
-        const err = new Error('Paid amount does not match order amount');
-        err.status = 400;
-        throw err;
+      const paidPaiseNum = Number(paidAmountPaise);
+      if (paidPaiseNum !== expectedPaise) {
+        return {
+          mismatch: true,
+          order: { ...orderData, id: orderDoc.id },
+          paymentId: razorpayPaymentId,
+          paidPaise: paidPaiseNum,
+          expectedPaise
+        };
       }
     }
 
@@ -112,6 +117,36 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
       order: { ...orderData, ...updatePayload, id: orderDoc.id }
     };
   });
+
+  if (txResult.mismatch) {
+    const { order, paymentId, paidPaise, expectedPaise } = txResult;
+    const alertsSent = Array.isArray(order.alertsSent) ? order.alertsSent : [];
+    const shouldAlert = !alertsSent.includes('amount_mismatch');
+    const updatedAlerts = shouldAlert ? [...alertsSent, 'amount_mismatch'] : alertsSent;
+
+    await orderRef.update({
+      paymentMismatch: {
+        paymentId,
+        paidPaise,
+        expectedPaise
+      },
+      alertsSent: updatedAlerts
+    });
+
+    if (shouldAlert) {
+      const paidRupees = paidPaise / 100;
+      const expectedRupees = expectedPaise / 100;
+      await sendTelegramIssueAlert(
+        order,
+        'amount_mismatch',
+        `Paid ₹${paidRupees}, expected ₹${expectedRupees}. Refund or adjust manually.`
+      ).catch(alertErr => console.error("Failed to send mismatch alert:", alertErr));
+    }
+
+    const err = new Error('Paid amount does not match order amount');
+    err.status = 400;
+    throw err;
+  }
 
   // Notify only when NOT alreadyProcessed
   if (!txResult.alreadyProcessed) {
