@@ -1,18 +1,20 @@
 import { useState, useEffect, useRef } from 'react';
-import { collection, query, orderBy, getDocs, doc, getDoc, updateDoc } from 'firebase/firestore';
+import { collection, query, orderBy, getDocs, doc, getDoc, updateDoc, serverTimestamp, arrayUnion } from 'firebase/firestore';
 import { db } from '../../config/firebase';
+import { useAuth } from '../../context/AuthContext';
 import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
 const AdminManageOrders = () => {
+  const { currentUser } = useAuth();
   const [adminOrders, setAdminOrders] = useState<any[]>([]);
   const [selectedAdminOrder, setSelectedAdminOrder] = useState<any>(null);
   const [fetchingProducts, setFetchingProducts] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
   const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<string>('All Orders');
+  const [statusFilter, setStatusFilter] = useState<string>('Paid only');
   const [searchQuery, setSearchQuery] = useState('');
   const [successPopup, setSuccessPopup] = useState<string | null>(null);
   const ordersFetched = useRef(false);
@@ -280,8 +282,89 @@ const AdminManageOrders = () => {
     }
   };
 
+  const handleMarkAsPaidManually = async () => {
+    if (!selectedAdminOrder) return;
+    const paymentId = window.prompt("Enter Razorpay Payment ID (must start with 'pay_'):");
+    if (!paymentId) return;
+    const trimmed = paymentId.trim();
+    if (!trimmed.startsWith('pay_')) {
+      alert("Invalid Payment ID. Razorpay payment IDs must start with 'pay_'");
+      return;
+    }
+    if (!window.confirm(`Mark order #${selectedAdminOrder.orderId} as paid manually with Payment ID ${trimmed}?`)) {
+      return;
+    }
+    try {
+      const updateData: any = {
+        transactionId: trimmed,
+        manuallyVerified: true,
+        status: 'Order Confirmed',
+        confirmedBy: 'manual-admin',
+        updatedAt: serverTimestamp(),
+        statusHistory: arrayUnion({
+          status: 'Order Confirmed',
+          at: new Date().toISOString(),
+          by: currentUser?.email || 'admin',
+          note: `Manually verified with payment ID ${trimmed}`
+        })
+      };
+      await updateDoc(doc(db, 'orders', selectedAdminOrder.id), updateData);
+      const updatedOrder = { ...selectedAdminOrder, ...updateData };
+      setAdminOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
+      setSelectedAdminOrder(updatedOrder);
+      setSuccessPopup("Order marked as paid manually!");
+    } catch (err: any) {
+      console.error("Failed to mark order as paid manually:", err);
+      setGlobalError(err.message || "Failed to mark order as paid manually");
+    }
+  };
+
+  const getAdminStatusBadge = (order: any) => {
+    const isPaid = Boolean(order.transactionId);
+    const status = order.status || '';
+    let colorClass = 'text-gray-700 bg-gray-100 border-gray-200';
+
+    if (['Order Confirmed', 'Delivered Successfully'].includes(status)) {
+      colorClass = 'text-green-700 bg-green-50 border-green-200';
+    } else if (['Shipping', 'Ready to Deliver'].includes(status)) {
+      colorClass = 'text-blue-700 bg-blue-50 border-blue-200';
+    } else if (status === 'Pending Payment') {
+      colorClass = 'text-amber-700 bg-amber-50 border-amber-200';
+    } else if (['Payment Failed', 'Payment Cancelled', 'Payment Timeout', 'Cancelled'].includes(status)) {
+      colorClass = 'text-red-700 bg-red-50 border-red-200';
+    }
+
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 justify-end">
+        {!isPaid && (
+          <span className="bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded text-[10px] font-bold">
+            UNPAID
+          </span>
+        )}
+        {order.manuallyVerified && (
+          <span className="bg-purple-100 text-purple-800 border border-purple-200 px-2 py-0.5 rounded text-[10px] font-semibold">
+            Manually verified
+          </span>
+        )}
+        {order.confirmedBy && (
+          <span className="bg-gray-100 text-gray-700 border border-gray-200 px-2 py-0.5 rounded text-[10px]">
+            {order.confirmedBy}
+          </span>
+        )}
+        <span className={`px-2 py-0.5 rounded text-[10px] md:text-xs font-semibold border ${colorClass}`}>
+          {status}
+        </span>
+      </div>
+    );
+  };
+
   const displayedOrders = adminOrders.filter(order => {
-    const matchesStatus = statusFilter === 'All Orders' || order.status === statusFilter;
+    let matchesStatus = true;
+    if (statusFilter === 'Paid only') {
+      matchesStatus = Boolean(order.transactionId);
+    } else if (statusFilter !== 'All Orders') {
+      matchesStatus = order.status === statusFilter;
+    }
     const matchesSearch = !searchQuery || (order.orderId || '').toLowerCase().includes(searchQuery.toLowerCase());
     return matchesStatus && matchesSearch;
   });
@@ -315,7 +398,18 @@ const AdminManageOrders = () => {
               
               {isFilterDropdownOpen && (
                 <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
-                  {["All Orders", "Order Confirmed", "Shipping", "Ready to Deliver", "Delivered Successfully"].map(status => (
+                  {[
+                    "Paid only",
+                    "All Orders",
+                    "Order Confirmed",
+                    "Shipping",
+                    "Ready to Deliver",
+                    "Delivered Successfully",
+                    "Pending Payment",
+                    "Payment Failed",
+                    "Payment Cancelled",
+                    "Cancelled"
+                  ].map(status => (
                     <div 
                       key={status} 
                       onClick={() => {
@@ -360,22 +454,37 @@ const AdminManageOrders = () => {
         <div className="py-24 flex justify-center"><Loader2 className="w-8 h-8 animate-spin text-[#C4A47C]" /></div>
       ) : selectedAdminOrder ? (
         <div className="space-y-6 animate-fade-in">
-          <div className="flex justify-between items-center mb-2">
+          <div className="flex flex-wrap justify-between items-center mb-2 gap-3">
             <button onClick={() => setSelectedAdminOrder(null)} className="flex items-center gap-2 text-charcoal/70 hover:text-charcoal font-medium transition-colors text-[10px] md:text-sm">
               <ArrowLeft size={20} /> Back to Orders
             </button>
             
-            <button 
-              onClick={() => handleDownloadInvoice(selectedAdminOrder)}
-              className={`flex items-center gap-2 px-4 py-2 rounded font-medium text-[10px] md:text-sm transition-colors ${
-                selectedAdminOrder.invoiceDownloaded 
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700' 
-                  : 'bg-[#C4A47C] text-white hover:bg-[#A38766]'
-              }`}
-            >
-              <Download size={16} />
-              {selectedAdminOrder.invoiceDownloaded ? 'Already Downloaded (Download Again)' : 'Download Invoice'}
-            </button>
+            <div className="flex items-center gap-2">
+              {!selectedAdminOrder.transactionId && (
+                <button 
+                  onClick={handleMarkAsPaidManually}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 md:px-4 py-2 rounded font-medium text-[10px] md:text-sm transition-colors shadow-sm"
+                >
+                  Mark as Paid Manually
+                </button>
+              )}
+              
+              <button 
+                disabled={!selectedAdminOrder.transactionId}
+                onClick={() => handleDownloadInvoice(selectedAdminOrder)}
+                className={`flex items-center gap-2 px-4 py-2 rounded font-medium text-[10px] md:text-sm transition-colors ${
+                  !selectedAdminOrder.transactionId
+                    ? 'bg-gray-200 text-gray-400 cursor-not-allowed border border-gray-300'
+                    : selectedAdminOrder.invoiceDownloaded 
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700' 
+                    : 'bg-[#C4A47C] text-white hover:bg-[#A38766]'
+                }`}
+                title={!selectedAdminOrder.transactionId ? "Invoice can only be downloaded for paid orders" : undefined}
+              >
+                <Download size={16} />
+                {!selectedAdminOrder.transactionId ? 'Invoice (Unpaid)' : selectedAdminOrder.invoiceDownloaded ? 'Already Downloaded (Download Again)' : 'Download Invoice'}
+              </button>
+            </div>
           </div>
           
           <div className="bg-white border border-charcoal/10 rounded-xl shadow-sm overflow-hidden">
@@ -398,9 +507,26 @@ const AdminManageOrders = () => {
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] uppercase tracking-widest text-charcoal/50">Transaction ID</p>
-                <p className={`text-[10px] md:text-sm font-mono font-medium truncate ${selectedAdminOrder.transactionId ? 'text-green-700' : 'text-orange-500'}`}>
-                  {selectedAdminOrder.transactionId || 'Unverified'}
-                </p>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <p className={`text-[10px] md:text-sm font-mono font-medium truncate ${selectedAdminOrder.transactionId ? 'text-green-700' : 'text-orange-500'}`}>
+                    {selectedAdminOrder.transactionId || 'Unpaid'}
+                  </p>
+                  {!selectedAdminOrder.transactionId && (
+                    <span className="bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded text-[9px] font-bold">
+                      UNPAID
+                    </span>
+                  )}
+                  {selectedAdminOrder.manuallyVerified && (
+                    <span className="bg-purple-100 text-purple-800 border border-purple-200 px-1.5 py-0.2 rounded text-[9px] font-semibold">
+                      Manually verified
+                    </span>
+                  )}
+                  {selectedAdminOrder.confirmedBy && (
+                    <span className="bg-gray-100 text-gray-700 border border-gray-200 px-1.5 py-0.2 rounded text-[9px]">
+                      {selectedAdminOrder.confirmedBy}
+                    </span>
+                  )}
+                </div>
               </div>
               {selectedAdminOrder.stockIssue && (
                 <div className="min-w-0">
@@ -433,27 +559,55 @@ const AdminManageOrders = () => {
                   
                   {isStatusDropdownOpen && (
                     <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
-                      {["Order Confirmed", "Shipping", "Ready to Deliver", "Delivered Successfully"].map(status => (
-                        <div 
-                          key={status} 
-                          onClick={async () => {
-                            const newStatus = status;
-                            try {
-                              let updateData: any = { status: newStatus };
-                              await updateDoc(doc(db, 'orders', selectedAdminOrder.id), updateData);
-                              const updatedOrder = { ...selectedAdminOrder, ...updateData };
-                              setAdminOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
-                              setSelectedAdminOrder(updatedOrder);
-                            } catch {
-                              setGlobalError('Failed to update status');
-                            }
-                            setIsStatusDropdownOpen(false);
-                          }}
-                          className={`px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${selectedAdminOrder.status === status ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
-                        >
-                          {status}
-                        </div>
-                      ))}
+                      {["Order Confirmed", "Shipping", "Ready to Deliver", "Delivered Successfully", "Cancelled"].map(status => {
+                        const isDisallowedUnpaid = !selectedAdminOrder.transactionId && ["Shipping", "Ready to Deliver", "Delivered Successfully"].includes(status);
+
+                        return (
+                          <div 
+                            key={status} 
+                            onClick={async () => {
+                              if (isDisallowedUnpaid) {
+                                alert("Cannot transition an unpaid order to shipping or delivery. Mark order as paid first.");
+                                return;
+                              }
+                              if (status === 'Cancelled') {
+                                if (!window.confirm("Are you sure you want to mark this order as Cancelled?")) {
+                                  return;
+                                }
+                              }
+                              try {
+                                const updateData: any = { 
+                                  status,
+                                  updatedAt: serverTimestamp(),
+                                  statusHistory: arrayUnion({
+                                    status,
+                                    at: new Date().toISOString(),
+                                    by: currentUser?.email || 'admin'
+                                  })
+                                };
+                                await updateDoc(doc(db, 'orders', selectedAdminOrder.id), updateData);
+                                const updatedOrder = { ...selectedAdminOrder, ...updateData };
+                                setAdminOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
+                                setSelectedAdminOrder(updatedOrder);
+                                setSuccessPopup(`Status updated to "${status}"`);
+                              } catch {
+                                setGlobalError('Failed to update status');
+                              }
+                              setIsStatusDropdownOpen(false);
+                            }}
+                            className={`px-3 md:px-4 py-2 text-[10px] md:text-sm transition-colors ${
+                              isDisallowedUnpaid
+                                ? 'text-charcoal/30 cursor-not-allowed bg-gray-50'
+                                : selectedAdminOrder.status === status
+                                ? 'bg-cream font-medium text-[#C4A47C] cursor-pointer'
+                                : 'text-charcoal/80 hover:bg-cream/50 cursor-pointer'
+                            }`}
+                            title={isDisallowedUnpaid ? "Unpaid order cannot be shipped or delivered" : undefined}
+                          >
+                            {status} {isDisallowedUnpaid && "(Unpaid)"}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -555,18 +709,16 @@ const AdminManageOrders = () => {
                     <p className="text-charcoal/50 text-[10px] md:text-xs mt-1.5 truncate">{order.customerInfo?.name} • {order.items?.length || 0} items</p>
                   </div>
                 </div>
-                <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[220px] flex-shrink-0 min-w-0">
+                <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[260px] flex-shrink-0 min-w-0">
                   <p className="font-semibold text-charcoal text-[12px] md:text-sm md:mb-2">₹{order.totalAmount}</p>
                   <div className="text-right min-w-0">
-                    <div className="flex items-center justify-end gap-1.5 text-[10px] md:text-xs font-medium">
+                    <div className="flex flex-col items-end gap-1 text-[10px] md:text-xs font-medium">
                       {order.stockIssue && (
                         <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded text-[10px] font-semibold border border-red-200">
                           Stock Issue
                         </span>
                       )}
-                      <span className={order.status === 'Cancelled' ? 'text-red-600' : 'text-green-700'}>
-                        {order.status}
-                      </span>
+                      {getAdminStatusBadge(order)}
                     </div>
                     <p className="text-[10px] text-charcoal/50 mt-1 block">
                       {order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : 'N/A'}
