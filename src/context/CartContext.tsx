@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
+import { AlertCircle } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, auth } from '../config/firebase';
@@ -132,8 +133,39 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [cartItems, currentUser, isCloudSynced]);
 
+  const [stockNotification, setStockNotification] = useState<string | null>(null);
+  const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showStockNotification = (msg: string) => {
+    if (notificationTimerRef.current) clearTimeout(notificationTimerRef.current);
+    setStockNotification(msg);
+    notificationTimerRef.current = setTimeout(() => {
+      setStockNotification(null);
+    }, 3000);
+  };
+
   const addToCart = (product: Omit<CartItem, 'quantity'>) => {
-    // Fire smooth luxury popper animation from BOTH sides using a single burst for buttery 60fps performance
+    const cleanProduct = Object.fromEntries(
+      Object.entries(product).filter(([, v]) => v !== undefined)
+    ) as Omit<CartItem, 'quantity'>;
+
+    const existing = cartItems.find(item => item.id === cleanProduct.id);
+    const effectiveStock = existing?.stock ?? cleanProduct.stock;
+
+    // Ceiling check
+    if (existing) {
+      if (effectiveStock != null && existing.quantity >= effectiveStock) {
+        showStockNotification(`Only ${effectiveStock} in stock`);
+        return;
+      }
+    } else {
+      if (effectiveStock != null && effectiveStock < 1) {
+        showStockNotification('Only 0 in stock');
+        return;
+      }
+    }
+
+    // Fire smooth luxury popper animation ONLY when something was actually added
     const confettiSettings = {
       particleCount: 100,
       spread: 80,
@@ -143,23 +175,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       disableForReducedMotion: true
     };
 
-    // Left Cannon
     confetti({
       ...confettiSettings,
       angle: 60,
       origin: { x: 0, y: 0.8 }
     });
     
-    // Right Cannon
     confetti({
       ...confettiSettings,
       angle: 120,
       origin: { x: 1, y: 0.8 }
     });
-
-    const cleanProduct = Object.fromEntries(
-      Object.entries(product).filter(([, v]) => v !== undefined)
-    ) as Omit<CartItem, 'quantity'>;
 
     // Track in guest additions if user is not logged in
     if (!currentUser) {
@@ -168,6 +194,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const existingIdx = guestData.findIndex(item => item.id === cleanProduct.id);
         if (existingIdx >= 0) {
           guestData[existingIdx].quantity += 1;
+          if (cleanProduct.stock != null) guestData[existingIdx].stock = cleanProduct.stock;
         } else {
           guestData.push({ ...cleanProduct, quantity: 1 });
         }
@@ -176,13 +203,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     setCartItems(prev => {
-      const existing = prev.find(item => item.id === cleanProduct.id);
-      if (existing) {
-        const newQty = existing.quantity + 1;
-        if (existing.stock != null && newQty > existing.stock) {
+      const prevExisting = prev.find(item => item.id === cleanProduct.id);
+      if (prevExisting) {
+        const newQty = prevExisting.quantity + 1;
+        const limit = prevExisting.stock ?? cleanProduct.stock;
+        if (limit != null && newQty > limit) {
           return prev;
         }
-        return prev.map(item => item.id === cleanProduct.id ? { ...item, quantity: newQty } : item);
+        return prev.map(item => item.id === cleanProduct.id ? { 
+          ...item, 
+          quantity: newQty,
+          ...(cleanProduct.stock !== undefined ? { stock: cleanProduct.stock } : {})
+        } : item);
       }
       return [...prev, { ...cleanProduct, quantity: 1 }];
     });
@@ -201,12 +233,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateQuantity = (id: string | number, quantity: number) => {
     if (quantity < 1) return;
+    const existing = cartItems.find(item => item.id === id);
+    if (existing?.stock != null && quantity > existing.stock) {
+      showStockNotification(`Only ${existing.stock} in stock`);
+    }
     if (!currentUser) {
       try {
         const guestData: CartItem[] = JSON.parse(localStorage.getItem('alangaram_guest_cart') || '[]');
-        const existing = guestData.find(item => item.id === id);
-        if (existing) {
-          existing.quantity = quantity;
+        const guestItem = guestData.find(item => item.id === id);
+        if (guestItem) {
+          guestItem.quantity = existing?.stock != null ? Math.min(quantity, existing.stock) : quantity;
           localStorage.setItem('alangaram_guest_cart', JSON.stringify(guestData));
         }
       } catch {}
@@ -244,6 +280,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <CartContext.Provider value={{ cartItems, addToCart, removeFromCart, updateQuantity, updateItemPrice, clearCart, cartCount, cartTotal }}>
       {children}
+      {stockNotification && (
+        <div className="fixed bottom-6 right-6 z-[9999] bg-[#36322E] text-[#FAF8F5] text-xs md:text-sm px-4 py-3 rounded-lg shadow-2xl border border-[#C4A47C]/40 animate-fade-in flex items-center gap-2.5">
+          <AlertCircle size={16} className="text-[#C4A47C] shrink-0" />
+          <span>{stockNotification}</span>
+        </div>
+      )}
     </CartContext.Provider>
   );
 };

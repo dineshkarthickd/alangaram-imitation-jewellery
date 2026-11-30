@@ -247,9 +247,11 @@ const Products = () => {
                         }
                         addToCart({
                           id: product.id,
+                          productId: product.id,
                           name: product.name,
                           price: `₹ ${product.finalPrice}`,
-                          image: product.images[0]
+                          image: product.images[0],
+                          ...(product.stock != null ? { stock: product.stock } : {})
                         });
                       }} 
                       className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-2 md:py-3.5 text-[9px] md:text-xs shadow-md"

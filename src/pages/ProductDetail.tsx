@@ -271,6 +271,9 @@ const ProductDetail = () => {
                   price: `₹ ${product.finalPrice}`,
                   image: product.images[0]
                 };
+                if (product.stock != null) {
+                  itemData.stock = product.stock;
+                }
                 if (selectedSize) {
                   itemData.size = selectedSize;
                 }
