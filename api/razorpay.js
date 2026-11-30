@@ -38,7 +38,7 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Forbidden: You do not own this order' });
     }
 
-    const allowedStatuses = ['Pending Payment', 'Payment Failed', 'Payment Cancelled'];
+    const allowedStatuses = ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'];
     if (!allowedStatuses.includes(order.status)) {
       return res.status(400).json({ error: `Order status is '${order.status}', cannot initiate payment` });
     }
