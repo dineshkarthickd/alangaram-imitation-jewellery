@@ -216,10 +216,20 @@ const Checkout = () => {
     // === END VERIFICATION ===
 
     try {
-      const cartHash = cartItems
+      const itemsHash = cartItems
         .map(i => `${(i as any).productId ?? i.id}_${i.size || ''}_${i.quantity}`)
         .sort()
-        .join('|') + `__${formData.state}`;
+        .join('|');
+
+      const normName = formData.name.trim().toLowerCase();
+      const normPhone = formData.phone.replace(/\D/g, '');
+      const normEmail = (formData.email || currentUser?.email || '').trim().toLowerCase();
+      const normAddress = formData.address.trim().toLowerCase().replace(/\s+/g, ' ');
+      const normDistrict = formData.district.trim().toLowerCase();
+      const normState = formData.state.trim().toLowerCase();
+      const normPincode = formData.pincode.replace(/\D/g, '');
+
+      const cartHash = `${itemsHash}__${normName}__${normPhone}__${normEmail}__${normAddress}__${normDistrict}__${normState}__${normPincode}`;
 
       let firebaseOrderId = '';
       let orderId = '';
