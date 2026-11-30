@@ -7,6 +7,12 @@ import { db } from '../config/firebase';
 import { ShoppingBag, AlertCircle, CheckCircle2, ChevronRight, ChevronDown, Loader2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
+declare global {
+  interface Window {
+    Razorpay?: any;
+  }
+}
+
 const INDIAN_STATES = [
   "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
   "Chandigarh", "Chhattisgarh", "Dadra and Nagar Haveli", "Daman and Diu", "Delhi", "Goa",
@@ -46,12 +52,6 @@ const Checkout = () => {
   const [placedOrderId, setPlacedOrderId] = useState('');
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [orderError, setOrderError] = useState<string | null>(null);
-  const [desktopQRUrl, setDesktopQRUrl] = useState<string | null>(null);
-  const [verificationStep, setVerificationStep] = useState(false);
-  const [transactionId, setTransactionId] = useState('');
-  const [timeLeft, setTimeLeft] = useState(60);
-  const [orderDocId, setOrderDocId] = useState('');
-  const [finalAmount, setFinalAmount] = useState(0);
   const [isStateDropdownOpen, setIsStateDropdownOpen] = useState(false);
 
   // Derived Shipping Costs
@@ -68,25 +68,10 @@ const Checkout = () => {
 
   // Redirect to cart if empty
   useEffect(() => {
-    if (cartItems.length === 0 && !orderSuccess && !verificationStep) {
+    if (cartItems.length === 0 && !orderSuccess) {
       navigate('/cart');
     }
-  }, [cartItems, navigate, orderSuccess, verificationStep]);
-
-  // Timer Effect for Verification Step
-  useEffect(() => {
-    if (verificationStep && timeLeft > 0) {
-      const timerId = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
-      return () => clearTimeout(timerId);
-    } else if (verificationStep && timeLeft === 0) {
-      if (orderDocId) {
-        updateDoc(doc(db, 'orders', orderDocId), { status: 'Payment Timeout' }).catch(console.error);
-      }
-      setOrderError("Payment time expired. Please try placing the order again.");
-      setVerificationStep(false);
-      setDesktopQRUrl(null);
-    }
-  }, [verificationStep, timeLeft, orderDocId]);
+  }, [cartItems, navigate, orderSuccess]);
 
   useEffect(() => {
     setFetchingSettings(false);
@@ -147,86 +132,67 @@ const Checkout = () => {
 
     setLoading(true);
 
-      // === SERVER-SIDE VERIFICATION ===
-      let verifiedSubtotal = 0;
-      let stockError = null;
+    // === BROWSER-SIDE AVAILABILITY & PRICE CHECK ===
+    let verifiedSubtotal = 0;
+    let stockError = null;
 
-      try {
-        for (const item of cartItems) {
-          const productRef = doc(db, 'products', (item as any).productId || item.id.toString());
-          const snap = await getDoc(productRef);
-          
-          if (!snap.exists()) {
-            stockError = `Product ${item.name} no longer exists.`;
-            break;
-          }
-          
-          const productData = snap.data();
-          if (productData.stock < item.quantity) {
-            stockError = `Sorry, ${item.name} only has ${productData.stock} in stock.`;
-            break;
-          }
-          
-          const livePrice = Number(String(productData.finalPrice).replace(/[^0-9.]/g, ''));
-          verifiedSubtotal += livePrice * item.quantity;
+    try {
+      // Group quantities per product doc ID before comparing with stock
+      const groupedQtys = new Map<string, number>();
+      for (const item of cartItems) {
+        const rawDocId = (item as any).productId ?? item.id;
+        const docId = String(rawDocId);
+        groupedQtys.set(docId, (groupedQtys.get(docId) || 0) + item.quantity);
+      }
+
+      const productDocs = new Map<string, any>();
+      for (const [docId, totalQty] of groupedQtys.entries()) {
+        const productRef = doc(db, 'products', docId);
+        const snap = await getDoc(productRef);
+        
+        if (!snap.exists()) {
+          stockError = `A product in your cart no longer exists.`;
+          break;
         }
-
-        if (stockError) {
-          setOrderError(stockError);
-          setLoading(false);
-          return;
+        
+        const productData = snap.data();
+        if (productData.stock < totalQty) {
+          stockError = `Sorry, ${productData.name || 'product'} only has ${productData.stock} in stock. You requested ${totalQty} across selected items.`;
+          break;
         }
+        
+        productDocs.set(docId, productData);
+      }
 
-        const verifiedShippingCost = isOverseas ? 0 : (formData.state && SOUTH_INDIAN_STATES.includes(formData.state) ? 60 : 100);
-        const verifiedFinalAmount = verifiedSubtotal + verifiedShippingCost;
-
-        if (verifiedFinalAmount !== finalAmountWithShipping) {
-          setOrderError("Prices have been updated by the admin. Please refresh your cart.");
-          setLoading(false);
-          return;
-        }
-
-      } catch (err) {
-        console.error("Verification error:", err);
-        setOrderError("Failed to verify product availability. Please try again.");
+      if (stockError) {
+        setOrderError(stockError);
         setLoading(false);
         return;
       }
-      // === END VERIFICATION ===
 
-      const sendOrderNotifications = async (oid: string, total: number) => {
-      try {
-        // Send Email
-        fetch('/api/send-order-email', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orderId: oid,
-            customerName: formData.name,
-            customerEmail: formData.email,
-            shippingAddress: `${formData.address}, ${formData.district}, ${formData.state} - ${formData.pincode}`,
-            totalAmount: total,
-            items: cartItems.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, size: item.size }))
-          })
-        }).catch(err => console.error("Failed email:", err));
-
-        // Send Telegram
-        fetch('/api/send-telegram', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orderId: oid,
-            amount: total,
-            customerInfo: formData,
-            shippingCost: shippingCost,
-            items: cartItems
-          })
-        }).catch(err => console.error("Failed telegram:", err));
-
-      } catch (err) {
-        console.error("Failed to trigger notifications:", err);
+      for (const item of cartItems) {
+        const docId = String((item as any).productId ?? item.id);
+        const productData = productDocs.get(docId);
+        const livePrice = Number(String(productData.finalPrice).replace(/[^0-9.]/g, ''));
+        verifiedSubtotal += livePrice * item.quantity;
       }
-    };
+
+      const verifiedShippingCost = isOverseas ? 0 : (formData.state && SOUTH_INDIAN_STATES.includes(formData.state) ? 60 : 100);
+      const verifiedFinalAmount = verifiedSubtotal + verifiedShippingCost;
+
+      if (verifiedFinalAmount !== finalAmountWithShipping) {
+        setOrderError("Prices have been updated by the admin. Please refresh your cart.");
+        setLoading(false);
+        return;
+      }
+
+    } catch (err) {
+      console.error("Verification error:", err);
+      setOrderError("Failed to verify product availability. Please try again.");
+      setLoading(false);
+      return;
+    }
+    // === END VERIFICATION ===
 
     try {
       // 1. Generate Order ID (Base36 Timestamp + Random guarantees no duplicates)
@@ -234,7 +200,7 @@ const Checkout = () => {
       const randomPart = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
       const orderId = `ORD-${timestampPart}-${randomPart}`;
 
-      // 2. Save to Firestore
+      // 2. Save to Firestore with status 'Pending Payment'
       const docRef = await addDoc(collection(db, 'orders'), {
         orderId,
         userId: currentUser.uid,
@@ -247,13 +213,17 @@ const Checkout = () => {
         createdAt: serverTimestamp()
       });
       
-      setOrderDocId(docRef.id);
-      setFinalAmount(finalAmountWithShipping);
       setPlacedOrderId(orderId);
 
       // 3. Trigger Razorpay Checkout
-        try {
-          // Load Razorpay Script dynamically
+      try {
+        const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
+        if (!razorpayKey) {
+          throw new Error("Razorpay Key ID is not configured (missing VITE_RAZORPAY_KEY_ID)");
+        }
+
+        // Load Razorpay Script dynamically only if not already loaded
+        if (!window.Razorpay) {
           const res = await new Promise((resolve) => {
             const script = document.createElement('script');
             script.src = 'https://checkout.razorpay.com/v1/checkout.js';
@@ -262,147 +232,116 @@ const Checkout = () => {
             document.body.appendChild(script);
           });
 
-          if (!res) {
+          if (!res || !window.Razorpay) {
             throw new Error("Razorpay SDK failed to load. Are you online?");
           }
+        }
 
-          // Create order session on backend
-          const response = await fetch('/api/razorpay', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              amount: finalAmountWithShipping,
-              receipt: orderId
-            })
-          });
+        // Create order session on backend with server-computed amount
+        const idToken = await currentUser.getIdToken();
+        const response = await fetch('/api/razorpay', {
+          method: 'POST',
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${idToken}`
+          },
+          body: JSON.stringify({
+            firebase_order_id: docRef.id
+          })
+        });
 
-          const data = await response.json();
-          
-          if (data.id) {
-            const options = {
-              key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_live_TkgykU1lQaulKq', // Use Live Key ID
-              amount: data.amount,
-              currency: data.currency,
-              name: "Alangaram Jewellery",
-              description: "Test Transaction",
-              image: "https://alangaramimitationjewellery.vercel.app/Mock-Images/Loader%20Image.png",
-              order_id: data.id,
-              handler: async function (response: any) {
-                  // SECURE: Send signature to backend for verification instead of trusting the client
-                  try {
-                    const verifyRes = await fetch('/api/verify-payment', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        razorpay_order_id: response.razorpay_order_id,
-                        razorpay_payment_id: response.razorpay_payment_id,
-                        razorpay_signature: response.razorpay_signature,
-                        firebase_order_id: docRef.id
-                      })
-                    });
-                    
-                    const verifyData = await verifyRes.json();
-                    
-                    if (verifyRes.ok && verifyData.success) {
-                      try {
-                        await updateDoc(doc(db, 'orders', docRef.id), {
-                          status: 'Order Confirmed',
-                          transactionId: response.razorpay_payment_id
-                        });
-                      } catch (docErr) {
-                        console.warn("Client status update note (handled by server):", docErr);
+        const data = await response.json();
+        
+        if (response.ok && data.id) {
+          const options = {
+            key: razorpayKey,
+            amount: data.amount,
+            currency: data.currency,
+            name: "Alangaram Jewellery",
+            description: `Order ${orderId}`,
+            image: "https://alangaramimitationjewellery.vercel.app/Mock-Images/Loader%20Image.png",
+            order_id: data.id,
+            handler: async function (paymentResponse: any) {
+              try {
+                const freshToken = await currentUser.getIdToken();
+                const verifyRes = await fetch('/api/verify-payment', {
+                  method: 'POST',
+                  headers: { 
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${freshToken}`
+                  },
+                  body: JSON.stringify({
+                    razorpay_order_id: paymentResponse.razorpay_order_id,
+                    razorpay_payment_id: paymentResponse.razorpay_payment_id,
+                    razorpay_signature: paymentResponse.razorpay_signature,
+                    firebase_order_id: docRef.id
+                  })
+                });
+                
+                const verifyData = await verifyRes.json();
+                
+                if (verifyRes.ok && verifyData.success) {
+                  clearCart();
+                  setOrderSuccess(true);
+                  fireSuccessConfetti();
+                } else {
+                  alert(verifyData.error || "Payment verification failed! Please contact support.");
+                  console.error("Verification failed:", verifyData);
+                }
+              } catch (e) {
+                console.error("Failed to verify payment:", e);
+                alert("Network error during payment verification.");
+              }
+            },
+            prefill: {
+              name: formData.name,
+              email: formData.email,
+              contact: formData.phone
+            },
+            theme: {
+              color: "#C4A47C"
+            },
+            config: {
+              display: {
+                blocks: {
+                  upi_only: {
+                    name: "Pay via UPI (Zero Fees)",
+                    instruments: [
+                      {
+                        method: "upi"
                       }
-                      clearCart();
-                      sendOrderNotifications(orderId, finalAmountWithShipping); // Send Email Receipt
-                      setOrderSuccess(true);
-                      fireSuccessConfetti();
-                    } else {
-                      alert("Payment verification failed! Please contact support.");
-                      console.error("Verification failed:", verifyData);
-                    }
-                  } catch (e) {
-                    console.error("Failed to verify payment:", e);
-                    alert("Network error during payment verification.");
+                    ]
                   }
                 },
-              prefill: {
-                name: formData.name,
-                email: formData.email,
-                contact: formData.phone
-              },
-              theme: {
-                color: "#C4A47C"
-              },
-              config: {
-                display: {
-                  blocks: {
-                    upi_only: {
-                      name: "Pay via UPI (Zero Fees)",
-                      instruments: [
-                        {
-                          method: "upi"
-                        }
-                      ]
-                    }
-                  },
-                  sequence: ["block.upi_only"],
-                  preferences: {
-                    show_default_blocks: false
-                  }
+                sequence: ["block.upi_only"],
+                preferences: {
+                  show_default_blocks: false
                 }
               }
-            };
-            
-            // @ts-ignore
-            const rzp1 = new window.Razorpay(options);
-            rzp1.on('payment.failed', async function (_err: any) {
-              setOrderError("Payment failed. Please try again.");
-              await updateDoc(doc(db, 'orders', docRef.id), { status: 'Payment Failed' });
-            });
-            rzp1.open();
-          } else {
-            throw new Error(data.message || "Failed to initialize Razorpay");
-          }
-        } catch (paymentError: any) {
-          console.error("Payment Gateway Error:", paymentError);
-          setOrderError("Could not connect to payment gateway. Please try again.");
+            }
+          };
+          
+          const rzp1 = new window.Razorpay(options);
+          rzp1.on('payment.failed', async function (_err: any) {
+            setOrderError("Payment failed. Please try again.");
+            await updateDoc(doc(db, 'orders', docRef.id), { status: 'Payment Failed' }).catch(console.error);
+          });
+          rzp1.open();
+        } else {
+          throw new Error(data.error || data.message || "Failed to initialize Razorpay");
         }
-      
+      } catch (paymentError: any) {
+        console.error("Payment Gateway Error:", paymentError);
+        setOrderError(paymentError.message || "Could not connect to payment gateway. Please try again.");
+      }
 
     } catch (error: any) {
       console.error("Order error:", error);
       if (error?.message?.includes("Missing or insufficient permissions")) {
-        setOrderError("Firestore permissions error. Please tell the admin to allow users to write to the 'orders' collection in Firebase.");
+        setOrderError("Firestore permissions error. Please contact the administrator.");
       } else {
         setOrderError("Something went wrong placing your order.");
       }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyPayment = async () => {
-    if (transactionId.length < 8) {
-      setOrderError("Please enter a valid Transaction ID");
-      return;
-    }
-    setLoading(true);
-    setOrderError(null);
-    try {
-      if (orderDocId) {
-        await updateDoc(doc(db, 'orders', orderDocId), {
-          transactionId: transactionId,
-          status: 'Order Confirmed'
-        });
-      }
-      setVerificationStep(false);
-      setDesktopQRUrl(null);
-      clearCart();
-      setOrderSuccess(true);
-      fireSuccessConfetti();
-    } catch (err) {
-      console.error(err);
-      setOrderError("Failed to verify payment. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -420,64 +359,6 @@ const Checkout = () => {
         <button onClick={signInWithGoogle} className="btn-luxury px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm">
           Sign In with Google
         </button>
-      </div>
-    );
-  }
-
-  // VERIFICATION STEP (MOBILE & DESKTOP)
-  if (verificationStep) {
-    return (
-      <div className="pt-24 md:pt-32 pb-16 md:pb-24 px-4 md:px-6 min-h-[70vh] flex flex-col items-center justify-center animate-fade-in w-full max-w-[100vw] overflow-x-hidden min-w-0">
-        <h1 className="font-serif text-2xl md:text-4xl text-charcoal mb-3 md:mb-4 text-center">Verify Payment</h1>
-        
-        {desktopQRUrl ? (
-          <>
-            <p className="text-charcoal/60 mb-3 md:mb-4 text-center max-w-md text-[12px] md:text-base">Scan this QR code with any UPI app to pay ₹ {finalAmount}.</p>
-            <div className="bg-white p-4 md:p-6 rounded-xl md:rounded-2xl shadow-lg border border-charcoal/10 mb-4 md:mb-6">
-              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(desktopQRUrl)}`} alt="UPI QR Code" className="w-[150px] h-[150px] md:w-[200px] md:h-[200px]" />
-            </div>
-          </>
-        ) : (
-          <p className="text-charcoal/60 mb-4 md:mb-6 text-center max-w-md text-[12px] md:text-base">Please complete the payment in your UPI app and return to this page.</p>
-        )}
-
-        <div className="text-base md:text-xl font-bold text-red-500 mb-4 md:mb-6 flex items-center gap-2">
-          Time Remaining: {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
-        </div>
-
-        {orderError && (
-          <div className="mb-4 md:mb-6 p-3 md:p-4 bg-red-50 border border-red-200 rounded-lg flex gap-2 md:gap-3 text-red-700 animate-fade-in shadow-sm w-full max-w-md">
-            <AlertCircle size={16} className="md:w-[20px] md:h-[20px] flex-shrink-0 mt-0.5" />
-            <p className="text-[11px] md:text-sm font-medium leading-relaxed">{orderError}</p>
-          </div>
-        )}
-
-        <div className="bg-yellow-50 border border-yellow-200 p-3 md:p-4 rounded-lg max-w-md mb-4 md:mb-6 text-center space-y-2 shadow-sm w-full">
-          <p className="text-[11px] md:text-sm font-medium text-yellow-800">
-            Your order will be placed ONLY after entering the UPI Transaction ID below and clicking the button.
-          </p>
-          <hr className="border-yellow-200" />
-          <p className="text-[10px] md:text-[13px] font-medium text-yellow-800">
-            UPI பரிவர்த்தனை எண்ணை (Transaction ID) கீழே உள்ளிட்டு பொத்தானை அழுத்தினால் மட்டுமே உங்கள் ஆர்டர் உறுதி செய்யப்படும்.
-          </p>
-        </div>
-
-        <div className="w-full max-w-md space-y-3 md:space-y-4">
-          <input 
-            type="text" 
-            placeholder="Enter 12-digit UPI Transaction ID / UTR"
-            value={transactionId}
-            onChange={(e) => setTransactionId(e.target.value)}
-            className="w-full bg-white border border-charcoal/20 px-3 py-3 md:px-4 md:py-4 rounded-md outline-none focus:border-[#C4A47C] text-center tracking-widest font-mono shadow-sm text-xs md:text-base"
-          />
-          <button 
-            onClick={handleVerifyPayment}
-            disabled={loading || transactionId.length < 8}
-            className="btn-luxury btn-luxury-solid px-6 py-3 md:px-8 md:py-4 w-full flex justify-center items-center gap-2 disabled:opacity-50 text-[10px] md:text-sm"
-          >
-            {loading ? <Loader2 className="animate-spin" /> : "I Have Completed Payment"}
-          </button>
-        </div>
       </div>
     );
   }
@@ -678,8 +559,6 @@ const Checkout = () => {
             </div>
           ) : (
             <>
-              
-
               <button 
                 type="submit"
                 form="checkout-form"
