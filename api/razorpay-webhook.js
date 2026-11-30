@@ -93,12 +93,40 @@ export default async function handler(req, res) {
 
   if (event === 'payment.captured' || event === 'order.paid') {
     if (firebaseOrderId && razorpayOrderId && razorpayPaymentId) {
+      let paymentApiData;
+      try {
+        const keyId = process.env.RAZORPAY_KEY_ID;
+        const keySecret = process.env.RAZORPAY_KEY_SECRET;
+        if (!keyId || !keySecret) {
+          console.error("Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET in environment");
+          return res.status(200).json({ received: true });
+        }
+        const authHeader = 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+        const rzpRes = await fetch(`https://api.razorpay.com/v1/payments/${razorpayPaymentId}`, {
+          headers: { Authorization: authHeader }
+        });
+        if (!rzpRes.ok) {
+          const errText = await rzpRes.text().catch(() => '');
+          console.error(`Razorpay API call failed for payment ${razorpayPaymentId} (status ${rzpRes.status}):`, errText);
+          return res.status(200).json({ received: true });
+        }
+        paymentApiData = await rzpRes.json();
+      } catch (apiErr) {
+        console.error(`Razorpay payment fetch threw error for ${razorpayPaymentId}:`, apiErr.message);
+        return res.status(200).json({ received: true });
+      }
+
+      if (paymentApiData.status !== 'captured' || paymentApiData.order_id !== razorpayOrderId) {
+        console.warn(`Payment ${razorpayPaymentId} verification failed: status='${paymentApiData.status}', order_id='${paymentApiData.order_id}' (expected captured and ${razorpayOrderId})`);
+        return res.status(200).json({ received: true });
+      }
+
       try {
         await confirmOrder({
           firebaseOrderId,
           razorpayOrderId,
           razorpayPaymentId,
-          paidAmountPaise: paymentEntity?.amount || orderEntity?.amount_paid,
+          paidAmountPaise: paymentApiData.amount,
           source: 'webhook'
         });
         console.log(`Order ${firebaseOrderId} confirmed via webhook.`);
