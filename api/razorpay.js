@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireUser } from './_lib/auth.js';
 import { shippingFor, parseAmount } from './_lib/pricing.js';
+import { confirmOrder } from './_lib/confirmOrder.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -43,20 +44,27 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: `Order status is '${order.status}', cannot initiate payment` });
     }
 
+    if (order.customerInfo?.state === 'Overseas (Outside India)') {
+      return res.status(400).json({ error: 'Overseas orders must be placed via WhatsApp' });
+    }
+
     const items = Array.isArray(order.items) ? order.items : [];
     if (items.length === 0) {
       return res.status(400).json({ error: 'Order contains no items' });
     }
 
-    // 1. Group items by product doc ID
+    // 1. Validate quantities and group items by product doc ID
     const productQtys = new Map();
     for (const item of items) {
       const rawDocId = item.productId ?? item.id;
       if (!rawDocId) {
         return res.status(400).json({ error: 'Order item is missing product identifier' });
       }
+      const qty = item.quantity;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 20) {
+        return res.status(400).json({ error: `Invalid item quantity: ${qty}. Must be an integer between 1 and 20` });
+      }
       const docId = String(rawDocId);
-      const qty = Number(item.quantity) || 1;
       productQtys.set(docId, (productQtys.get(docId) || 0) + qty);
     }
 
@@ -82,7 +90,7 @@ export default async function handler(req, res) {
     for (const item of items) {
       const docId = String(item.productId ?? item.id);
       const prodData = productDocs.get(docId);
-      const lineQty = Number(item.quantity) || 1;
+      const lineQty = item.quantity;
       const unitPrice = parseAmount(prodData.finalPrice);
       itemsSubtotal += unitPrice * lineQty;
     }
@@ -99,19 +107,46 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Payment gateway configuration error' });
     }
 
-    // Check if order already has a Razorpay order matching the recomputed amount
+    // Check every ID in order.razorpayOrderIds (and order.razorpayOrderId)
+    const existingIds = new Set();
+    if (order.razorpayOrderId) existingIds.add(order.razorpayOrderId);
+    if (Array.isArray(order.razorpayOrderIds)) {
+      order.razorpayOrderIds.forEach(id => existingIds.add(id));
+    }
+
+    const authHeader = 'Basic ' + Buffer.from(key_id + ':' + key_secret).toString('base64');
     let reusableOrder = null;
-    const existingRzpId = order.razorpayOrderId;
-    if (existingRzpId) {
+
+    for (const rzpId of existingIds) {
       try {
-        const checkRes = await fetch(`https://api.razorpay.com/v1/orders/${existingRzpId}`, {
-          headers: {
-            'Authorization': 'Basic ' + Buffer.from(key_id + ':' + key_secret).toString('base64')
-          }
+        const checkRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}`, {
+          headers: { 'Authorization': authHeader }
         });
         if (checkRes.ok) {
           const checkData = await checkRes.json();
-          if (checkData.amount === razorpayAmount && checkData.status !== 'paid') {
+          if (checkData.status === 'paid') {
+            const paymentsRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}/payments`, {
+              headers: { 'Authorization': authHeader }
+            });
+            if (paymentsRes.ok) {
+              const paymentsData = await paymentsRes.json();
+              const paymentList = Array.isArray(paymentsData.items) ? paymentsData.items : [];
+              const capturedPayment = paymentList.find(p => p.status === 'captured') || paymentList[0];
+              if (capturedPayment) {
+                await confirmOrder({
+                  firebaseOrderId: firebase_order_id,
+                  razorpayOrderId: rzpId,
+                  razorpayPaymentId: capturedPayment.id,
+                  paidAmountPaise: capturedPayment.amount,
+                  source: 'reconcile'
+                });
+                return res.status(200).json({
+                  alreadyPaid: true,
+                  orderId: order.orderId
+                });
+              }
+            }
+          } else if (checkData.amount === razorpayAmount && !reusableOrder) {
             reusableOrder = checkData;
           }
         }

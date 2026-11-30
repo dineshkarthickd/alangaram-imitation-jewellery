@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { collection, addDoc, doc, updateDoc, query, where, getDocs } from 'firebase/firestore';
+import React, { useState, useEffect, useRef } from 'react';
+import { collection, addDoc, doc, updateDoc, query, where, getDocs, increment } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { Upload, Plus, Loader2, CheckCircle2, AlertCircle, ChevronDown } from 'lucide-react';
@@ -34,9 +34,12 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
     description: ''
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const loadedStockRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (editingProduct) {
+      const initStock = Number(editingProduct.stock);
+      loadedStockRef.current = Number.isFinite(initStock) ? initStock : 0;
       setFormData({
         productId: editingProduct.productId.replace('#', ''),
         name: editingProduct.name,
@@ -58,6 +61,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
       setMainImage(null);
       setModelImage(null);
     } else {
+      loadedStockRef.current = null;
       setFormData({ productId: '', name: '', price: '', hasOffer: false, offerPercentage: '', category: '', subcategories: [], sizes: [], stock: '', description: '' });
       setMainPreview(null);
       setModelPreview(null);
@@ -175,26 +179,46 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
         finalPrice = Math.round(basePrice - discount);
       }
 
-      const productData = {
-        productId: fullProductId,
-        name: formData.name,
-        basePrice: basePrice,
-        finalPrice: finalPrice,
-        hasOffer: formData.hasOffer,
-        offerPercentage: formData.hasOffer ? Number(formData.offerPercentage) : 0,
-        category: formData.category,
-        subcategories: formData.subcategories,
-        sizes: formData.subcategories.includes('Bangle') ? formData.sizes : [],
-        description: formData.description,
-        stock: Number(formData.stock),
-        images: [mainUrl, modelUrl].filter(Boolean)
-      };
-
       // 4. Save or Update in Firestore
       if (editingProduct) {
-        await updateDoc(doc(db, "products", editingProduct.id), productData);
+        const updatePayload: Record<string, any> = {
+          productId: fullProductId,
+          name: formData.name,
+          basePrice: basePrice,
+          finalPrice: finalPrice,
+          hasOffer: formData.hasOffer,
+          offerPercentage: formData.hasOffer ? Number(formData.offerPercentage) : 0,
+          category: formData.category,
+          subcategories: formData.subcategories,
+          sizes: formData.subcategories.includes('Bangle') ? formData.sizes : [],
+          description: formData.description,
+          images: [mainUrl, modelUrl].filter(Boolean)
+        };
+
+        const newStock = Number(formData.stock);
+        const loadedStock = loadedStockRef.current;
+        if (loadedStock !== null && newStock !== loadedStock) {
+          updatePayload.stock = increment(newStock - loadedStock);
+        }
+
+        await updateDoc(doc(db, "products", editingProduct.id), updatePayload);
       } else {
-        await addDoc(collection(db, "products"), { ...productData, createdAt: new Date() });
+        const productData = {
+          productId: fullProductId,
+          name: formData.name,
+          basePrice: basePrice,
+          finalPrice: finalPrice,
+          hasOffer: formData.hasOffer,
+          offerPercentage: formData.hasOffer ? Number(formData.offerPercentage) : 0,
+          category: formData.category,
+          subcategories: formData.subcategories,
+          sizes: formData.subcategories.includes('Bangle') ? formData.sizes : [],
+          description: formData.description,
+          stock: Number(formData.stock),
+          images: [mainUrl, modelUrl].filter(Boolean),
+          createdAt: new Date()
+        };
+        await addDoc(collection(db, "products"), productData);
       }
 
       setSuccess(true);

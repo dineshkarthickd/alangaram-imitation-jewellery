@@ -37,7 +37,14 @@ const Checkout = () => {
 
   const [loading, setLoading] = useState(false);
   const [paymentInProgress, setPaymentInProgress] = useState(false);
-  const [verificationPending, setVerificationPending] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('alangaram_verification_pending');
+      return !!saved;
+    } catch {
+      return false;
+    }
+  });
   const [fetchingSettings, setFetchingSettings] = useState(true);
   
   const [formData, setFormData] = useState({
@@ -58,7 +65,8 @@ const Checkout = () => {
 
   // Derived Shipping Costs
   const isOverseas = formData.state === "Overseas (Outside India)";
-  const shippingCost = isOverseas ? 0 : (formData.state && SOUTH_INDIAN_STATES.includes(formData.state) ? 60 : (formData.state ? 100 : 0));
+  const isTamilNadu = formData.state === "Tamil Nadu";
+  const shippingCost = isOverseas || isTamilNadu ? 0 : (formData.state && SOUTH_INDIAN_STATES.includes(formData.state) ? 60 : (formData.state ? 100 : 0));
   const finalAmountWithShipping = cartTotal + shippingCost;
 
   // Prefill email if logged in
@@ -198,7 +206,8 @@ const Checkout = () => {
         return;
       }
 
-      const verifiedShippingCost = isOverseas ? 0 : (formData.state && SOUTH_INDIAN_STATES.includes(formData.state) ? 60 : 100);
+      const isTamilNadu = formData.state === "Tamil Nadu";
+      const verifiedShippingCost = isOverseas || isTamilNadu ? 0 : (formData.state && SOUTH_INDIAN_STATES.includes(formData.state) ? 60 : 100);
       const verifiedFinalAmount = verifiedSubtotal + verifiedShippingCost;
 
       if (verifiedFinalAmount !== finalAmountWithShipping) {
@@ -259,6 +268,21 @@ const Checkout = () => {
         const randomPart = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
         orderId = `ORD-${timestampPart}-${randomPart}`;
 
+        const orderItems = cartItems.map((item: any) => {
+          const cleanItem: Record<string, any> = {
+            id: item.id,
+            productId: item.productId ?? item.id,
+            name: item.name,
+            price: item.price,
+            image: item.image,
+            quantity: item.quantity
+          };
+          if (typeof item.size === 'string' && item.size.trim() !== '') {
+            cleanItem.size = item.size.trim();
+          }
+          return cleanItem;
+        });
+
         const docRef = await addDoc(collection(db, 'orders'), {
           orderId,
           userId: currentUser.uid,
@@ -267,7 +291,7 @@ const Checkout = () => {
             phone: cleanPhone,
             pincode: cleanPincode
           },
-          items: cartItems,
+          items: orderItems,
           totalAmount: finalAmountWithShipping,
           shippingCost: shippingCost,
           status: 'Pending Payment',
@@ -322,6 +346,20 @@ const Checkout = () => {
 
         const data = await response.json();
         
+        if (response.ok && data.alreadyPaid) {
+          fireSuccessConfetti();
+          setPlacedOrderId(data.orderId || orderId);
+          setOrderSuccess(true);
+          clearCart();
+          setLoading(false);
+          setPaymentInProgress(false);
+          try {
+            sessionStorage.removeItem('alangaram_pending_order');
+            sessionStorage.removeItem('alangaram_verification_pending');
+          } catch {}
+          return;
+        }
+
         if (response.ok && data.id) {
           let paymentFailedOccurred = false;
           let paymentSuccessOccurred = false;
@@ -376,13 +414,19 @@ const Checkout = () => {
                 
                 if (verifyRes.ok && verifyData.success) {
                   paymentSuccessOccurred = true;
-                  sessionStorage.removeItem('alangaram_pending_order');
+                  try {
+                    sessionStorage.removeItem('alangaram_pending_order');
+                    sessionStorage.removeItem('alangaram_verification_pending');
+                  } catch {}
                   clearCart();
                   setOrderSuccess(true);
                   fireSuccessConfetti();
                 } else {
                   const errorMsg = verifyData.error || "Payment verification failed! Please contact support.";
                   reportOrderEvent(firebaseOrderId, 'verification_failed', errorMsg);
+                  try {
+                    sessionStorage.setItem('alangaram_verification_pending', JSON.stringify({ firebaseOrderId }));
+                  } catch {}
                   setVerificationPending(true);
                   console.error("Verification failed:", verifyData);
                 }
@@ -390,6 +434,9 @@ const Checkout = () => {
                 console.error("Failed to verify payment:", e);
                 const errorMsg = e?.message || "Network error during payment verification.";
                 reportOrderEvent(firebaseOrderId, 'verification_failed', errorMsg);
+                try {
+                  sessionStorage.setItem('alangaram_verification_pending', JSON.stringify({ firebaseOrderId }));
+                } catch {}
                 setVerificationPending(true);
               } finally {
                 setPaymentInProgress(false);
@@ -517,7 +564,7 @@ const Checkout = () => {
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
           <button onClick={() => navigate('/my-orders')} className="btn-luxury px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm">
-            Track My Order
+            View My Orders
           </button>
           <button onClick={() => navigate('/')} className="px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm bg-charcoal/5 hover:bg-charcoal/10 text-charcoal rounded-md transition-colors">
             Continue Shopping

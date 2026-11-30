@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -41,14 +41,23 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
-  // Clear state and localStorage on user sign-out
+  const prevUidRef = useRef<string | null | undefined>(undefined);
+
+  // Clear state and localStorage only on a real sign-out (when changing from a uid to null)
   useEffect(() => {
-    if (!loading && !currentUser) {
-      setIsCloudSynced(false);
-      setCartItems([]);
-      try {
-        localStorage.removeItem('alangaram_cart');
-      } catch {}
+    if (!loading) {
+      const prevUid = prevUidRef.current;
+      const currentUid = currentUser?.uid || null;
+
+      if (prevUid && !currentUid) {
+        setIsCloudSynced(false);
+        setCartItems([]);
+        try {
+          localStorage.removeItem('alangaram_cart');
+        } catch {}
+      }
+
+      prevUidRef.current = currentUid;
     }
   }, [currentUser, loading]);
 
@@ -127,16 +136,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       origin: { x: 1, y: 0.8 }
     });
 
+    const cleanProduct = Object.fromEntries(
+      Object.entries(product).filter(([, v]) => v !== undefined)
+    ) as Omit<CartItem, 'quantity'>;
+
     setCartItems(prev => {
-      const existing = prev.find(item => item.id === product.id);
+      const existing = prev.find(item => item.id === cleanProduct.id);
       if (existing) {
         const newQty = existing.quantity + 1;
         if (existing.stock != null && newQty > existing.stock) {
           return prev;
         }
-        return prev.map(item => item.id === product.id ? { ...item, quantity: newQty } : item);
+        return prev.map(item => item.id === cleanProduct.id ? { ...item, quantity: newQty } : item);
       }
-      return [...prev, { ...product, quantity: 1 }];
+      return [...prev, { ...cleanProduct, quantity: 1 }];
     });
   };
 

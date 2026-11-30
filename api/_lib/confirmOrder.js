@@ -9,6 +9,33 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
     throw err;
   }
 
+  const key_id = process.env.RAZORPAY_KEY_ID;
+  const key_secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!key_id || !key_secret) {
+    const err = new Error('Payment gateway configuration error');
+    err.status = 500;
+    throw err;
+  }
+
+  const rzpOrderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+    headers: {
+      Authorization: 'Basic ' + Buffer.from(`${key_id}:${key_secret}`).toString('base64')
+    }
+  });
+
+  if (!rzpOrderRes.ok) {
+    const err = new Error(`Failed to fetch Razorpay order: ${rzpOrderRes.status}`);
+    err.status = rzpOrderRes.status >= 500 ? 500 : 400;
+    throw err;
+  }
+
+  const rzpOrderData = await rzpOrderRes.json();
+  if (rzpOrderData.notes?.firebase_order_id !== firebaseOrderId) {
+    const err = new Error('Razorpay order notes do not match this order');
+    err.status = 400;
+    throw err;
+  }
+
   const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
 
   const txResult = await adminDb.runTransaction(async (transaction) => {
@@ -24,6 +51,12 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
     if (expectedUserId && orderData.userId !== expectedUserId) {
       const err = new Error('Forbidden: You do not own this order');
       err.status = 403;
+      throw err;
+    }
+
+    if (!orderData.amountVerifiedAt) {
+      const err = new Error('Order amount has not been verified by server');
+      err.status = 400;
       throw err;
     }
 
@@ -66,12 +99,29 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
       }
     }
 
-    // Group product quantities per doc ID
+    // Group product quantities per doc ID with strict quantity validation
     const items = Array.isArray(orderData.items) ? orderData.items : [];
+    if (items.length === 0) {
+      const err = new Error('Order contains no items');
+      err.status = 400;
+      throw err;
+    }
+
     const productQtys = new Map();
     for (const item of items) {
-      const docId = String(item.productId ?? item.id);
-      const qty = Number(item.quantity) || 1;
+      const rawDocId = item.productId ?? item.id;
+      if (!rawDocId) {
+        const err = new Error('Order item is missing product identifier');
+        err.status = 400;
+        throw err;
+      }
+      const qty = item.quantity;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 20) {
+        const err = new Error(`Invalid item quantity: ${qty}. Must be an integer between 1 and 20`);
+        err.status = 400;
+        throw err;
+      }
+      const docId = String(rawDocId);
       productQtys.set(docId, (productQtys.get(docId) || 0) + qty);
     }
 

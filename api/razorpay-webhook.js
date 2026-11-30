@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { confirmOrder } from './_lib/confirmOrder.js';
 import { sendTelegramIssueAlert } from './_lib/notify.js';
@@ -116,12 +117,15 @@ export default async function handler(req, res) {
         if (!rzpRes.ok) {
           const errText = await rzpRes.text().catch(() => '');
           console.error(`Razorpay API call failed for payment ${razorpayPaymentId} (status ${rzpRes.status}):`, errText);
+          if (rzpRes.status >= 500) {
+            return res.status(500).json({ error: `Razorpay API error: ${rzpRes.status}` });
+          }
           return res.status(200).json({ received: true });
         }
         paymentApiData = await rzpRes.json();
       } catch (apiErr) {
         console.error(`Razorpay payment fetch threw error for ${razorpayPaymentId}:`, apiErr.message);
-        return res.status(200).json({ received: true });
+        return res.status(500).json({ error: 'Razorpay API network error' });
       }
 
       if (paymentApiData.status !== 'captured' || paymentApiData.order_id !== razorpayOrderId) {
@@ -140,6 +144,36 @@ export default async function handler(req, res) {
         console.log(`Order ${firebaseOrderId} confirmed via webhook.`);
       } catch (confErr) {
         console.error(`Failed to confirm order ${firebaseOrderId} via webhook:`, confErr.message);
+        if (confErr.status === 409 && paymentApiData.status === 'captured') {
+          try {
+            const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
+            const extraPaymentItem = {
+              paymentId: razorpayPaymentId,
+              amount: paymentApiData.amount / 100,
+              at: new Date().toISOString()
+            };
+            await orderRef.update({
+              extraPayments: FieldValue.arrayUnion(extraPaymentItem)
+            });
+            const freshDoc = await orderRef.get();
+            const freshOrder = { ...freshDoc.data(), id: freshDoc.id };
+            const paidRupees = paymentApiData.amount / 100;
+            await sendTelegramIssueAlert(
+              freshOrder,
+              'extra_payment',
+              `Customer paid ₹${paidRupees} again (${razorpayPaymentId}). Refund in Razorpay.`
+            );
+          } catch (extraErr) {
+            console.error("Failed recording extra payment in webhook:", extraErr.message);
+          }
+          return res.status(200).json({ received: true });
+        }
+
+        if (!confErr.status || confErr.status >= 500) {
+          return res.status(500).json({ error: confErr.message || 'Internal server error confirming order' });
+        }
+
+        return res.status(200).json({ received: true });
       }
     } else {
       console.warn(`Webhook ${event} received but missing identifiers: firebaseOrderId=${firebaseOrderId}, razorpayOrderId=${razorpayOrderId}, razorpayPaymentId=${razorpayPaymentId}`);
