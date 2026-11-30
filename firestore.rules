@@ -11,16 +11,11 @@ service cloud.firestore {
 
     // 1. Products: 
     // - Anyone can read
-    // - Admins can do anything
-    // - Customers can only update the 'stock' field to decrease it when they buy.
+    // - Admins can create, update, delete
+    // - Stock is now changed only by the server through the Admin SDK
     match /products/{productId} {
       allow read: if true;
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin() || (
-        request.auth != null &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock']) &&
-        request.resource.data.stock < resource.data.stock
-      );
+      allow create, update, delete: if isAdmin();
       
       // Reviews subcollection
       match /reviews/{reviewId} {
@@ -32,14 +27,23 @@ service cloud.firestore {
     }
 
     // 2. Settings:
-    // - Telegram credentials: ONLY real Admins can read or write (strict security)
-    match /settings/telegram {
-      allow read, write: if isAdmin();
-    }
-    // - General settings (Banners, Admin list): Anyone can view, ONLY Admins can edit
-    match /settings/{docId} {
+    // - Banner: public read, admin write
+    match /settings/banner {
       allow read: if true;
       allow write: if isAdmin();
+    }
+
+    // - Admins, Invoice, Telegram: read and write ONLY if isAdmin()
+    match /settings/admins {
+      allow read, write: if isAdmin();
+    }
+
+    match /settings/invoice {
+      allow read, write: if isAdmin();
+    }
+
+    match /settings/telegram {
+      allow read, write: if isAdmin();
     }
     
     // 3. Users: Customers can ONLY see and edit their OWN data
@@ -48,18 +52,26 @@ service cloud.firestore {
     }
     
     // 4. Orders: 
-    // - Customers can create orders for themselves
-    // - Customers can read their own receipts
-    // - Customers can update their own order to add a transactionId and change status
+    // - Customers can create orders for themselves with status 'Pending Payment'
+    // - Customers can read their own orders
+    // - Customers can only update status to 'Payment Failed' or 'Payment Timeout'
     // - Admins have full access to read, update, and manage all orders
     match /orders/{orderId} {
-      allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
+      allow create: if request.auth != null &&
+        request.auth.uid == request.resource.data.userId &&
+        request.resource.data.status == 'Pending Payment' &&
+        !request.resource.data.keys().hasAny(['transactionId', 'razorpayOrderId', 'paidAt']);
+
       allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+
       allow update: if isAdmin() || (
         request.auth != null && 
         resource.data.userId == request.auth.uid &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'transactionId'])
+        resource.data.status == 'Pending Payment' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+        (request.resource.data.status == 'Payment Failed' || request.resource.data.status == 'Payment Timeout')
       );
+
       allow delete: if isAdmin(); 
     }
   }
