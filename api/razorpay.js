@@ -38,8 +38,9 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Forbidden: You do not own this order' });
     }
 
-    if (order.status !== 'Pending Payment') {
-      return res.status(400).json({ error: `Order status is '${order.status}', expected 'Pending Payment'` });
+    const allowedStatuses = ['Pending Payment', 'Payment Failed', 'Payment Cancelled'];
+    if (!allowedStatuses.includes(order.status)) {
+      return res.status(400).json({ error: `Order status is '${order.status}', cannot initiate payment` });
     }
 
     const items = Array.isArray(order.items) ? order.items : [];
@@ -98,6 +99,44 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Payment gateway configuration error' });
     }
 
+    // Check if order already has a Razorpay order matching the recomputed amount
+    let reusableOrder = null;
+    const existingRzpId = order.razorpayOrderId;
+    if (existingRzpId) {
+      try {
+        const checkRes = await fetch(`https://api.razorpay.com/v1/orders/${existingRzpId}`, {
+          headers: {
+            'Authorization': 'Basic ' + Buffer.from(key_id + ':' + key_secret).toString('base64')
+          }
+        });
+        if (checkRes.ok) {
+          const checkData = await checkRes.json();
+          if (checkData.amount === razorpayAmount && checkData.status !== 'paid') {
+            reusableOrder = checkData;
+          }
+        }
+      } catch (checkErr) {
+        console.warn('Failed to inspect existing Razorpay order:', checkErr.message);
+      }
+    }
+
+    if (reusableOrder) {
+      await orderRef.update({
+        status: 'Pending Payment',
+        razorpayOrderIds: FieldValue.arrayUnion(reusableOrder.id),
+        totalAmount: totalAmount,
+        shippingCost: shippingCost,
+        amountVerifiedAt: FieldValue.serverTimestamp()
+      });
+
+      return res.status(200).json({
+        id: reusableOrder.id,
+        amount: reusableOrder.amount,
+        currency: reusableOrder.currency,
+        totalAmount: totalAmount
+      });
+    }
+
     const response = await fetch('https://api.razorpay.com/v1/orders', {
       method: 'POST',
       headers: {
@@ -123,7 +162,9 @@ export default async function handler(req, res) {
 
     // Update the Firestore order
     await orderRef.update({
+      status: 'Pending Payment',
       razorpayOrderId: data.id,
+      razorpayOrderIds: FieldValue.arrayUnion(data.id),
       totalAmount: totalAmount,
       shippingCost: shippingCost,
       amountVerifiedAt: FieldValue.serverTimestamp()

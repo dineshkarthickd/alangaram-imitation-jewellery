@@ -31,11 +31,13 @@ const SOUTH_INDIAN_STATES = [
 ];
 
 const Checkout = () => {
-  const { cartItems, cartTotal, clearCart } = useCart();
+  const { cartItems, cartTotal, clearCart, updateItemPrice } = useCart();
   const { currentUser, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(false);
+  const [paymentInProgress, setPaymentInProgress] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(false);
   const [fetchingSettings, setFetchingSettings] = useState(true);
   
   const [formData, setFormData] = useState({
@@ -119,8 +121,14 @@ const Checkout = () => {
     // Validate fields
     const errors: Record<string, string> = {};
     if (!formData.name.trim()) errors.name = "Full Name is required";
-    if (!formData.phone.trim() || formData.phone.length < 10) errors.phone = "Please enter a valid 10-digit phone number";
-    if (!formData.pincode.trim() || formData.pincode.length < 6) errors.pincode = "Please enter a valid 6-digit Pincode";
+    const cleanPhone = formData.phone.replace(/\s+/g, '');
+    if (!cleanPhone || !/^(\+91)?[6-9]\d{9}$/.test(cleanPhone)) {
+      errors.phone = "Please enter a valid 10-digit phone number";
+    }
+    const cleanPincode = formData.pincode.replace(/\s+/g, '');
+    if (!cleanPincode || !/^[1-9]\d{5}$/.test(cleanPincode)) {
+      errors.pincode = "Please enter a valid 6-digit Pincode";
+    }
     if (!formData.state) errors.state = "Please select your State";
     if (!formData.district.trim()) errors.district = "Please enter your District";
     if (!formData.address.trim()) errors.address = "Complete Delivery Address is required";
@@ -170,11 +178,24 @@ const Checkout = () => {
         return;
       }
 
+      let pricesChanged = false;
       for (const item of cartItems) {
         const docId = String((item as any).productId ?? item.id);
         const productData = productDocs.get(docId);
-        const livePrice = Number(String(productData.finalPrice).replace(/[^0-9.]/g, ''));
+        const livePriceStr = String(productData.finalPrice || '');
+        const livePrice = Number(livePriceStr.replace(/[^0-9.]/g, ''));
+        const itemPrice = Number(String(item.price).replace(/[^0-9.]/g, ''));
+        if (livePrice !== itemPrice) {
+          pricesChanged = true;
+          updateItemPrice(item.id, livePriceStr.startsWith('₹') ? livePriceStr : `₹ ${livePrice}`);
+        }
         verifiedSubtotal += livePrice * item.quantity;
+      }
+
+      if (pricesChanged) {
+        setOrderError("Prices were updated, please review your total");
+        setLoading(false);
+        return;
       }
 
       const verifiedShippingCost = isOverseas ? 0 : (formData.state && SOUTH_INDIAN_STATES.includes(formData.state) ? 60 : 100);
@@ -195,24 +216,63 @@ const Checkout = () => {
     // === END VERIFICATION ===
 
     try {
-      // 1. Generate Order ID (Base36 Timestamp + Random guarantees no duplicates)
-      const timestampPart = Date.now().toString(36).toUpperCase();
-      const randomPart = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
-      const orderId = `ORD-${timestampPart}-${randomPart}`;
+      const cartHash = cartItems
+        .map(i => `${(i as any).productId ?? i.id}_${i.size || ''}_${i.quantity}`)
+        .sort()
+        .join('|') + `__${formData.state}`;
 
-      // 2. Save to Firestore with status 'Pending Payment'
-      const docRef = await addDoc(collection(db, 'orders'), {
-        orderId,
-        userId: currentUser.uid,
-        customerInfo: formData,
-        items: cartItems,
-        totalAmount: finalAmountWithShipping,
-        shippingCost: shippingCost,
-        status: 'Pending Payment',
-        paymentMode: 'RAZORPAY',
-        createdAt: serverTimestamp()
-      });
-      
+      let firebaseOrderId = '';
+      let orderId = '';
+
+      const cachedOrderStr = sessionStorage.getItem('alangaram_pending_order');
+      if (cachedOrderStr) {
+        try {
+          const cachedOrder = JSON.parse(cachedOrderStr);
+          if (cachedOrder.hash === cartHash && cachedOrder.firebaseOrderId) {
+            const existingDoc = await getDoc(doc(db, 'orders', cachedOrder.firebaseOrderId));
+            if (existingDoc.exists()) {
+              const existingData = existingDoc.data();
+              const confirmableStatuses = ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'];
+              if (confirmableStatuses.includes(existingData.status) && existingData.userId === currentUser.uid) {
+                firebaseOrderId = existingDoc.id;
+                orderId = existingData.orderId;
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('Could not read cached pending order:', err);
+        }
+      }
+
+      if (!firebaseOrderId) {
+        const timestampPart = Date.now().toString(36).toUpperCase();
+        const randomPart = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
+        orderId = `ORD-${timestampPart}-${randomPart}`;
+
+        const docRef = await addDoc(collection(db, 'orders'), {
+          orderId,
+          userId: currentUser.uid,
+          customerInfo: {
+            ...formData,
+            phone: cleanPhone,
+            pincode: cleanPincode
+          },
+          items: cartItems,
+          totalAmount: finalAmountWithShipping,
+          shippingCost: shippingCost,
+          status: 'Pending Payment',
+          paymentMode: 'RAZORPAY',
+          createdAt: serverTimestamp()
+        });
+
+        firebaseOrderId = docRef.id;
+        sessionStorage.setItem('alangaram_pending_order', JSON.stringify({
+          hash: cartHash,
+          firebaseOrderId: docRef.id,
+          orderId: orderId
+        }));
+      }
+
       setPlacedOrderId(orderId);
 
       // 3. Trigger Razorpay Checkout
@@ -246,13 +306,37 @@ const Checkout = () => {
             'Authorization': `Bearer ${idToken}`
           },
           body: JSON.stringify({
-            firebase_order_id: docRef.id
+            firebase_order_id: firebaseOrderId
           })
         });
 
         const data = await response.json();
         
         if (response.ok && data.id) {
+          let paymentFailedOccurred = false;
+          let paymentSuccessOccurred = false;
+
+          const reportOrderEvent = async (fOrderId: string, event: 'payment_failed' | 'checkout_closed' | 'verification_failed', detail?: string) => {
+            try {
+              const token = await currentUser?.getIdToken();
+              if (!token) return;
+              await fetch('/api/order-event', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                  firebase_order_id: fOrderId,
+                  event,
+                  detail
+                })
+              });
+            } catch (err) {
+              console.error('Failed to report order event:', err);
+            }
+          };
+
           const options = {
             key: razorpayKey,
             amount: data.amount,
@@ -274,7 +358,7 @@ const Checkout = () => {
                     razorpay_order_id: paymentResponse.razorpay_order_id,
                     razorpay_payment_id: paymentResponse.razorpay_payment_id,
                     razorpay_signature: paymentResponse.razorpay_signature,
-                    firebase_order_id: docRef.id
+                    firebase_order_id: firebaseOrderId
                   })
                 });
                 
@@ -282,26 +366,29 @@ const Checkout = () => {
                 
                 if (verifyRes.ok && verifyData.success) {
                   paymentSuccessOccurred = true;
+                  sessionStorage.removeItem('alangaram_pending_order');
                   clearCart();
                   setOrderSuccess(true);
                   fireSuccessConfetti();
                 } else {
                   const errorMsg = verifyData.error || "Payment verification failed! Please contact support.";
-                  reportOrderEvent(docRef.id, 'verification_failed', errorMsg);
-                  alert(errorMsg);
+                  reportOrderEvent(firebaseOrderId, 'verification_failed', errorMsg);
+                  setVerificationPending(true);
                   console.error("Verification failed:", verifyData);
                 }
               } catch (e: any) {
                 console.error("Failed to verify payment:", e);
                 const errorMsg = e?.message || "Network error during payment verification.";
-                reportOrderEvent(docRef.id, 'verification_failed', errorMsg);
-                alert(errorMsg);
+                reportOrderEvent(firebaseOrderId, 'verification_failed', errorMsg);
+                setVerificationPending(true);
+              } finally {
+                setPaymentInProgress(false);
               }
             },
             prefill: {
               name: formData.name,
               email: formData.email,
-              contact: formData.phone
+              contact: cleanPhone
             },
             theme: {
               color: "#C4A47C"
@@ -326,9 +413,10 @@ const Checkout = () => {
             },
             modal: {
               ondismiss: async function () {
-                if (!paymentSuccessOccurred) {
+                setPaymentInProgress(false);
+                if (!paymentSuccessOccurred && !verificationPending) {
                   reportOrderEvent(
-                    docRef.id,
+                    firebaseOrderId,
                     'checkout_closed',
                     paymentFailedOccurred ? 'Payment failed in modal' : 'Customer dismissed checkout modal'
                   );
@@ -336,37 +424,17 @@ const Checkout = () => {
               }
             }
           };
-          
-          let paymentFailedOccurred = false;
-          let paymentSuccessOccurred = false;
-          const reportOrderEvent = async (firebaseOrderId: string, event: 'payment_failed' | 'checkout_closed' | 'verification_failed', detail?: string) => {
-            try {
-              const token = await currentUser?.getIdToken();
-              if (!token) return;
-              await fetch('/api/order-event', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                  firebase_order_id: firebaseOrderId,
-                  event,
-                  detail
-                })
-              });
-            } catch (err) {
-              console.error('Failed to report order event:', err);
-            }
-          };
 
           const rzp1 = new window.Razorpay(options);
           rzp1.on('payment.failed', function (errResp: any) {
+            setPaymentInProgress(false);
             paymentFailedOccurred = true;
             const description = errResp?.error?.description || errResp?.error?.reason || 'Payment failed';
             setOrderError(`Payment failed: ${description}. Please try again.`);
-            reportOrderEvent(docRef.id, 'payment_failed', description);
+            reportOrderEvent(firebaseOrderId, 'payment_failed', description);
           });
+          setPaymentInProgress(true);
+          setLoading(false);
           rzp1.open();
         } else {
           throw new Error(data.error || data.message || "Failed to initialize Razorpay");
@@ -423,6 +491,32 @@ const Checkout = () => {
     );
   }
 
+  // PENDING CONFIRMATION POPUP (e.g. verification failed or timeout after payment)
+  if (verificationPending) {
+    return (
+      <div className="pt-24 md:pt-32 pb-16 md:pb-24 px-4 md:px-6 min-h-[70vh] flex flex-col items-center justify-center w-full max-w-[100vw] overflow-hidden min-w-0">
+        <div className="w-16 h-16 md:w-20 md:h-20 bg-amber-50 rounded-full flex items-center justify-center mb-4 md:mb-6 shadow-sm border border-amber-100">
+          <Loader2 size={32} className="md:w-[40px] md:h-[40px] text-amber-600 animate-spin" />
+        </div>
+        <h1 className="font-serif text-2xl md:text-4xl text-charcoal mb-2 text-center">Confirmation in Progress</h1>
+        <p className="text-charcoal/70 mb-4 md:mb-6 text-center max-w-md text-[12px] md:text-base leading-relaxed">
+          Payment received, confirmation is in progress. Your order ID is <span className="font-semibold text-charcoal font-mono">{placedOrderId}</span>. Please don't pay again; we'll confirm shortly.
+        </p>
+        <div className="bg-cream/50 px-4 py-2 md:px-6 md:py-3 rounded-md border border-charcoal/5 mb-6 md:mb-8">
+          <p className="font-mono text-[10px] md:text-sm tracking-wider text-charcoal/70">Order ID: {placedOrderId}</p>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <button onClick={() => navigate('/my-orders')} className="btn-luxury px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm">
+            Track My Order
+          </button>
+          <button onClick={() => navigate('/')} className="px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm bg-charcoal/5 hover:bg-charcoal/10 text-charcoal rounded-md transition-colors">
+            Continue Shopping
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="pt-24 md:pt-32 pb-16 md:pb-24 px-4 md:px-12 w-full max-w-[100vw] md:max-w-[1200px] mx-auto min-w-0 overflow-x-hidden animate-fade-in">
       
@@ -457,12 +551,12 @@ const Checkout = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
               <div>
                 <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Phone Number *</label>
-                <input type="tel" name="phone" value={formData.phone} onChange={handleChange} placeholder="+91 99999 99999" className={`w-full bg-white/50 border ${formErrors.phone ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
+                <input type="tel" name="phone" inputMode="numeric" value={formData.phone} onChange={handleChange} placeholder="+91 99999 99999" className={`w-full bg-white/50 border ${formErrors.phone ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
                 {formErrors.phone && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.phone}</p>}
               </div>
               <div>
                 <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Pincode *</label>
-                <input type="text" name="pincode" value={formData.pincode} onChange={handleChange} placeholder="989 001" maxLength={6} className={`w-full bg-white/50 border ${formErrors.pincode ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
+                <input type="text" name="pincode" inputMode="numeric" value={formData.pincode} onChange={handleChange} placeholder="989 001" maxLength={6} className={`w-full bg-white/50 border ${formErrors.pincode ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
                 {formErrors.pincode && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.pincode}</p>}
               </div>
             </div>
@@ -571,7 +665,7 @@ const Checkout = () => {
             <div className="flex items-center justify-between mb-1.5 md:mb-2">
               <span className="font-medium text-charcoal flex items-center gap-2 text-[12px] md:text-base">
                 <div className="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-green-500"></div>
-                GPay (UPI)
+                UPI (GPay, PhonePe, Paytm, any UPI app)
               </span>
             </div>
             <p className="text-[10px] md:text-xs text-charcoal/50 leading-relaxed">Direct, secure payment via Google Pay, PhonePe, or Paytm.</p>
@@ -603,10 +697,10 @@ const Checkout = () => {
               <button 
                 type="submit"
                 form="checkout-form"
-                disabled={loading || fetchingSettings}
+                disabled={loading || fetchingSettings || paymentInProgress}
                 className="btn-luxury btn-luxury-solid w-full py-3 md:py-4 flex items-center justify-center gap-2 md:gap-3 text-[13px] md:text-lg"
               >
-                {loading ? <Loader2 size={16} className="md:w-[20px] md:h-[20px] animate-spin" /> : <><ShoppingBag size={16} className="md:w-[20px] md:h-[20px]" /> Pay ₹ {finalAmountWithShipping}</>}
+                {loading || paymentInProgress ? <Loader2 size={16} className="md:w-[20px] md:h-[20px] animate-spin" /> : <><ShoppingBag size={16} className="md:w-[20px] md:h-[20px]" /> Pay ₹ {finalAmountWithShipping}</>}
               </button>
               
               <p className="text-center text-[9px] md:text-[10px] text-charcoal/40 mt-3 md:mt-4 uppercase tracking-widest">100% Secure Checkout</p>
