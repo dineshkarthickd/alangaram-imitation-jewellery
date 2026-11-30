@@ -67,9 +67,9 @@ service cloud.firestore {
       allow update: if isAdmin() || (
         request.auth != null && 
         resource.data.userId == request.auth.uid &&
-        resource.data.status == 'Pending Payment' &&
+        resource.data.status in ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'] &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
-        (request.resource.data.status == 'Payment Failed' || request.resource.data.status == 'Payment Timeout')
+        request.resource.data.status in ['Payment Failed', 'Payment Cancelled', 'Payment Timeout']
       );
 
       allow delete: if isAdmin(); 

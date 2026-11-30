@@ -318,13 +318,20 @@ const Checkout = () => {
                   show_default_blocks: false
                 }
               }
+            },
+            modal: {
+              ondismiss: async function () {
+                const newStatus = paymentFailedOccurred ? 'Payment Failed' : 'Payment Cancelled';
+                await updateDoc(doc(db, 'orders', docRef.id), { status: newStatus }).catch(console.error);
+              }
             }
           };
           
+          let paymentFailedOccurred = false;
           const rzp1 = new window.Razorpay(options);
-          rzp1.on('payment.failed', async function (_err: any) {
+          rzp1.on('payment.failed', function (_err: any) {
+            paymentFailedOccurred = true;
             setOrderError("Payment failed. Please try again.");
-            await updateDoc(doc(db, 'orders', docRef.id), { status: 'Payment Failed' }).catch(console.error);
           });
           rzp1.open();
         } else {

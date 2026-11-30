@@ -98,12 +98,15 @@ export default async function handler(req, res) {
         throw err;
       }
 
-      // Check if already processed
-      if (orderData.status !== 'Pending Payment') {
-        if (orderData.transactionId === razorpay_payment_id) {
-          return { success: true, alreadyProcessed: true, order: { ...orderData, id: orderDoc.id } };
-        }
-        const err = new Error('Order status conflict');
+      // Check if already processed (idempotent)
+      if (orderData.transactionId === razorpay_payment_id) {
+        return { success: true, alreadyProcessed: true, order: { ...orderData, id: orderDoc.id } };
+      }
+
+      // Treat these statuses as confirmable when orderData.razorpayOrderId === razorpay_order_id
+      const CONFIRMABLE_STATUSES = ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'];
+      if (!CONFIRMABLE_STATUSES.includes(orderData.status)) {
+        const err = new Error(`Order status conflict: '${orderData.status}' is not confirmable`);
         err.status = 409;
         throw err;
       }
