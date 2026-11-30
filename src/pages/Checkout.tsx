@@ -18,6 +18,7 @@ const INDIAN_STATES = [
 
 const STATE_OPTIONS = [...INDIAN_STATES, "Overseas (Outside India)"];
 
+// NOTE: This copy of the shipping rule must match api/_lib/pricing.js
 const SOUTH_INDIAN_STATES = [
   "Andaman and Nicobar Islands", "Andhra Pradesh", "Karnataka", 
   "Kerala", "Lakshadweep", "Puducherry", "Tamil Nadu", "Telangana"
