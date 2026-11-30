@@ -1,14 +1,18 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { getAuth } from 'firebase-admin/auth';
+
+// Do NOT import 'firebase-admin/auth' here: it loads jwks-rsa -> jose (ESM-only),
+// which crashes every function on Vercel with ERR_REQUIRE_ESM.
+// ID tokens are verified in ./verifyIdToken.js instead.
 
 let adminDb = null;
-let adminAuth = null;
+let firebaseProjectId = process.env.VITE_FIREBASE_PROJECT_ID || null;
 
 try {
   if (!getApps().length) {
     if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
       const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
+      firebaseProjectId = serviceAccount.project_id || firebaseProjectId;
       initializeApp({
         credential: cert(serviceAccount)
       });
@@ -19,12 +23,10 @@ try {
 
   if (getApps().length) {
     adminDb = getFirestore();
-    adminAuth = getAuth();
   }
 } catch (error) {
   console.error("Firebase Admin initialization error (check FIREBASE_SERVICE_ACCOUNT_KEY):", error);
   adminDb = null;
-  adminAuth = null;
 }
 
-export { adminDb, adminAuth };
+export { adminDb, firebaseProjectId };

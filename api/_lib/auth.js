@@ -1,4 +1,5 @@
-import { adminAuth, adminDb } from './firebaseAdmin.js';
+import { adminDb, firebaseProjectId } from './firebaseAdmin.js';
+import { verifyFirebaseIdToken } from './verifyIdToken.js';
 
 export async function requireUser(req) {
   const authHeader = req.headers?.authorization || req.headers?.Authorization;
@@ -15,14 +16,14 @@ export async function requireUser(req) {
     throw err;
   }
 
-  if (!adminAuth) {
-    const err = new Error('Internal Server Error: Firebase Admin Auth not initialized');
+  if (!firebaseProjectId) {
+    const err = new Error('Internal Server Error: Firebase project ID not configured');
     err.status = 500;
     throw err;
   }
 
   try {
-    const decoded = await adminAuth.verifyIdToken(idToken);
+    const decoded = await verifyFirebaseIdToken(idToken, firebaseProjectId);
     return decoded;
   } catch (verifyError) {
     console.error('ID Token verification failed:', verifyError.message);
