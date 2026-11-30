@@ -87,13 +87,18 @@ export default async function handler(req, res) {
 
     // 3. Price each line: parseAmount(product.finalPrice) * qty
     let itemsSubtotal = 0;
-    for (const item of items) {
+    const repricedItems = items.map(item => {
       const docId = String(item.productId ?? item.id);
       const prodData = productDocs.get(docId);
       const lineQty = item.quantity;
       const unitPrice = parseAmount(prodData.finalPrice);
       itemsSubtotal += unitPrice * lineQty;
-    }
+      const cleanFinalPrice = String(prodData.finalPrice ?? '').replace(/^₹\s*/, '');
+      return {
+        ...item,
+        price: `₹ ${cleanFinalPrice}`
+      };
+    });
 
     // 4. Add shipping
     const shippingCost = shippingFor(order.customerInfo?.state);
@@ -161,6 +166,7 @@ export default async function handler(req, res) {
         razorpayOrderIds: FieldValue.arrayUnion(reusableOrder.id),
         totalAmount: totalAmount,
         shippingCost: shippingCost,
+        items: repricedItems,
         amountVerifiedAt: FieldValue.serverTimestamp()
       });
 
@@ -202,6 +208,7 @@ export default async function handler(req, res) {
       razorpayOrderIds: FieldValue.arrayUnion(data.id),
       totalAmount: totalAmount,
       shippingCost: shippingCost,
+      items: repricedItems,
       amountVerifiedAt: FieldValue.serverTimestamp()
     });
 
