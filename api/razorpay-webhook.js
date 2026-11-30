@@ -117,12 +117,15 @@ export default async function handler(req, res) {
         if (!rzpRes.ok) {
           const errText = await rzpRes.text().catch(() => '');
           console.error(`Razorpay API call failed for payment ${razorpayPaymentId} (status ${rzpRes.status}):`, errText);
+          if (rzpRes.status >= 500) {
+            return res.status(500).json({ error: `Razorpay API error: ${rzpRes.status}` });
+          }
           return res.status(200).json({ received: true });
         }
         paymentApiData = await rzpRes.json();
       } catch (apiErr) {
         console.error(`Razorpay payment fetch threw error for ${razorpayPaymentId}:`, apiErr.message);
-        return res.status(200).json({ received: true });
+        return res.status(500).json({ error: 'Razorpay API network error' });
       }
 
       if (paymentApiData.status !== 'captured' || paymentApiData.order_id !== razorpayOrderId) {
@@ -163,7 +166,14 @@ export default async function handler(req, res) {
           } catch (extraErr) {
             console.error("Failed recording extra payment in webhook:", extraErr.message);
           }
+          return res.status(200).json({ received: true });
         }
+
+        if (!confErr.status || confErr.status >= 500) {
+          return res.status(500).json({ error: confErr.message || 'Internal server error confirming order' });
+        }
+
+        return res.status(200).json({ received: true });
       }
     } else {
       console.warn(`Webhook ${event} received but missing identifiers: firebaseOrderId=${firebaseOrderId}, razorpayOrderId=${razorpayOrderId}, razorpayPaymentId=${razorpayPaymentId}`);
