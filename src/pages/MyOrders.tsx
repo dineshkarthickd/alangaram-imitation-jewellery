@@ -426,6 +426,10 @@ const MyOrders = () => {
                           <button 
                             onClick={(e) => {
                               e.preventDefault();
+                              if (product.sizes?.length > 0) {
+                                navigate(`/product/${product.id}`);
+                                return;
+                              }
                               addToCart({
                                 id: product.id,
                                 name: product.name,
@@ -581,6 +585,10 @@ const MyOrders = () => {
                         <button 
                           onClick={(e) => {
                             e.preventDefault();
+                            if (product.sizes?.length > 0) {
+                              navigate(`/product/${product.id}`);
+                              return;
+                            }
                             addToCart({
                               id: product.id,
                               name: product.name,

@@ -176,7 +176,8 @@ const Home = () => {
                               basePrice: `₹ ${item.basePrice}`,
                               hasOffer: item.hasOffer,
                               offerPercentage: item.offerPercentage,
-                              stock: item.stock
+                              stock: item.stock,
+                              sizes: item.sizes
                             });
                           }
                         }}

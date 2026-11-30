@@ -13,6 +13,7 @@ export interface WishlistItem {
   hasOffer?: boolean;
   offerPercentage?: number;
   stock?: number;
+  sizes?: string[];
 }
 
 interface WishlistContextType {

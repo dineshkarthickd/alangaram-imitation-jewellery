@@ -274,7 +274,8 @@ const ProductDetail = () => {
                     basePrice: `₹ ${product.basePrice}`,
                     hasOffer: product.hasOffer,
                     offerPercentage: product.offerPercentage,
-                    stock: product.stock
+                    stock: product.stock,
+                    sizes: product.sizes
                   });
                 }
               }}
