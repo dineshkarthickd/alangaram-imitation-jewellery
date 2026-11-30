@@ -66,17 +66,17 @@ const Home = () => {
       <header className="relative w-full h-[75vh] lg:h-[90vh] overflow-hidden flex items-center justify-start">
         {/* Desktop Image */}
         <div 
-          className="hidden md:block absolute inset-0 w-full h-full bg-cover bg-[center_15%]"
+          className="hidden md:block absolute inset-0 w-full h-full bg-cover bg-[center_20%]"
           style={{ backgroundImage: `url('/Mock-Images/Desktop.jpg')` }}
         />
         {/* Mobile Image */}
         <div 
-          className="block md:hidden absolute inset-0 w-full h-full bg-cover bg-top"
+          className="block md:hidden absolute inset-0 w-full h-full bg-cover bg-[75%_center]"
           style={{ backgroundImage: `url('/Mock-Images/Mobile.jpg')` }}
         />
         
-        {/* Dark gradient from left for all screens so text is readable over the bright window */}
-        <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-black/60 via-black/20 to-transparent" />
+        {/* Dark gradient for readable text on all screen sizes */}
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-t from-black/75 via-black/35 to-black/20 md:bg-gradient-to-r md:from-black/60 md:via-black/20 md:to-transparent" />
 
         <div className="relative z-10 flex flex-col items-start text-left w-full mt-24 px-6 md:px-20 lg:px-32 max-w-[850px]">
           <h1 className="text-2xl md:text-4xl lg:text-5xl font-serif text-[#FDFBF7] leading-snug md:leading-[1.2] mb-5 md:mb-8 drop-shadow-md pr-4">
