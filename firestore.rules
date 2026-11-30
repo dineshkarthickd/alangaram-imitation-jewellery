@@ -5,8 +5,9 @@ service cloud.firestore {
     // Helper function to securely check if the user is a real Admin
     function isAdmin() {
       return request.auth != null && 
+             request.auth.token.email != null &&
              exists(/databases/$(database)/documents/settings/admins) &&
-             request.auth.token.email in get(/databases/$(database)/documents/settings/admins).data.emails;
+             request.auth.token.email.lower() in get(/databases/$(database)/documents/settings/admins).data.emails;
     }
 
     // 1. Products: 

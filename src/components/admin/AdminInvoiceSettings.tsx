@@ -4,6 +4,7 @@ import { db } from '../../config/firebase';
 import { Loader2, CheckCircle2 } from 'lucide-react';
 
 const AdminInvoiceSettings = () => {
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSuccess, setSettingsSuccess] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -17,6 +18,8 @@ const AdminInvoiceSettings = () => {
 
   useEffect(() => {
     const fetchSettings = async () => {
+      setIsInitialLoading(true);
+      setGlobalError(null);
       try {
         const invoiceSnap = await getDoc(doc(db, 'settings', 'invoice'));
         if (invoiceSnap.exists()) {
@@ -29,6 +32,9 @@ const AdminInvoiceSettings = () => {
         }
       } catch (error) {
         console.error('Error fetching settings:', error);
+        setGlobalError("Failed to load invoice settings from database. Please refresh.");
+      } finally {
+        setIsInitialLoading(false);
       }
     };
     fetchSettings();
@@ -38,9 +44,17 @@ const AdminInvoiceSettings = () => {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isInitialLoading) return;
     setSettingsLoading(true);
     setSettingsSuccess(false);
     setGlobalError(null);
+
+    if (!invBusinessName.trim()) {
+      setGlobalError("Business Name is required");
+      setSettingsLoading(false);
+      scrollToTop();
+      return;
+    }
 
     try {
       await setDoc(doc(db, "settings", "invoice"), {
@@ -132,10 +146,10 @@ const AdminInvoiceSettings = () => {
           <p className="text-[10px] md:text-xs text-charcoal/60">This information will be instantly applied to all generated PDF invoices.</p>
           <button
             type="submit"
-            disabled={settingsLoading}
+            disabled={settingsLoading || isInitialLoading}
             className="w-full sm:w-auto bg-[#C4A47C] text-white px-8 py-3 rounded hover:bg-[#A38766] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 text-[10px] md:text-sm font-medium"
           >
-            {settingsLoading ? <><Loader2 size={18} className="animate-spin" /> Saving...</> : 'Save Invoice Settings'}
+            {settingsLoading ? <><Loader2 size={18} className="animate-spin" /> Saving...</> : isInitialLoading ? <><Loader2 size={18} className="animate-spin" /> Loading...</> : 'Save Invoice Settings'}
           </button>
         </div>
       </form>

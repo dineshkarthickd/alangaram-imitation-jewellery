@@ -56,8 +56,9 @@ export async function requireAdmin(req) {
 
   const adminData = adminsSnap.data();
   const allowedEmails = adminData?.emails || [];
+  const lowerEmails = Array.isArray(allowedEmails) ? allowedEmails.map(e => String(e).toLowerCase()) : [];
 
-  if (!Array.isArray(allowedEmails) || !allowedEmails.includes(decoded.email)) {
+  if (!lowerEmails.includes(decoded.email.toLowerCase())) {
     const err = new Error('Forbidden: Admin access required');
     err.status = 403;
     throw err;
