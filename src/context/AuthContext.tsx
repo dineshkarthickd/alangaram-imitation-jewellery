@@ -32,13 +32,11 @@ const resolveAdminStatus = async (user: User): Promise<boolean> => {
     const docSnap = await getDoc(doc(db, 'settings', 'admins'));
     if (docSnap.exists() && docSnap.data().emails) {
       const emails: string[] = docSnap.data().emails;
-      return emails.includes(user.email!);
+      const lowerEmails = emails.map(e => String(e).toLowerCase());
+      const userEmail = user.email ? user.email.toLowerCase() : '';
+      return Boolean(userEmail && lowerEmails.includes(userEmail));
     }
-    const defaultAdmins = [
-      'dineshkarthick1610@gmail.com',
-      'alangaramimitationjewellery@gmail.com'
-    ];
-    return defaultAdmins.includes(user.email!);
+    return false;
   } catch {
     return false;
   }

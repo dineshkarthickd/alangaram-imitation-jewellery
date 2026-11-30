@@ -1,11 +1,54 @@
-import { useWishlist } from '../context/WishlistContext';
+import React from 'react';
+import { useWishlist, type WishlistItem } from '../context/WishlistContext';
 import { useCart } from '../context/CartContext';
 import { Trash2, ShoppingBag } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../config/firebase';
 
 const Wishlist = () => {
   const { wishlistItems, removeFromWishlist } = useWishlist();
   const { addToCart } = useCart();
+  const navigate = useNavigate();
+
+  const handleAddToCart = async (e: React.MouseEvent, item: WishlistItem) => {
+    e.preventDefault();
+
+    if (item.sizes !== undefined) {
+      if (item.sizes.length > 0) {
+        navigate(`/product/${item.id}`);
+        return;
+      }
+      addToCart({
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        image: item.image
+      });
+      return;
+    }
+
+    // Older saved entries where item.sizes is undefined: fetch product once
+    try {
+      const snap = await getDoc(doc(db, 'products', item.id));
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.sizes && Array.isArray(data.sizes) && data.sizes.length > 0) {
+          navigate(`/product/${item.id}`);
+          return;
+        }
+      }
+    } catch (err) {
+      console.error("Error checking product sizes:", err);
+    }
+
+    addToCart({
+      id: item.id,
+      name: item.name,
+      price: item.price,
+      image: item.image
+    });
+  };
 
   if (wishlistItems.length === 0) {
     return (
@@ -72,15 +115,7 @@ const Wishlist = () => {
               {((item.stock || 0) > 0) && (
                 <div className="absolute bottom-3 md:bottom-4 left-1/2 -translate-x-1/2 translate-y-0 opacity-100 md:translate-y-4 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 transition-all duration-500 w-[90%] md:w-[85%] z-20">
                   <button 
-                    onClick={(e) => {
-                      e.preventDefault();
-                      addToCart({
-                        id: item.id,
-                        name: item.name,
-                        price: item.price,
-                        image: item.image
-                      });
-                    }} 
+                    onClick={(e) => handleAddToCart(e, item)} 
                     className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-2 md:py-3.5 text-[9px] md:text-xs shadow-md flex items-center justify-center gap-2"
                   >
                     <ShoppingBag size={12} className="md:w-4 md:h-4" /> ADD TO CART

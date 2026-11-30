@@ -36,6 +36,17 @@ const Footer = () => {
             </svg>
             <span className="text-[10px] md:text-[14px] font-sans tracking-wide break-all text-center md:text-left">alangaramimitationjewellery@gmail.com</span>
           </div>
+
+          {/* MOBILE ONLY: LEGAL LINKS COMPACT ROW */}
+          <div className="md:hidden flex flex-wrap justify-center items-center gap-x-3 gap-y-1 text-[11px] text-charcoal/70 mt-4 pt-3 border-t border-charcoal/5 w-full">
+            <Link to="/terms" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:text-charcoal transition-colors">Terms</Link>
+            <span>•</span>
+            <Link to="/privacy" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:text-charcoal transition-colors">Privacy</Link>
+            <span>•</span>
+            <Link to="/refunds" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:text-charcoal transition-colors">Refunds</Link>
+            <span>•</span>
+            <Link to="/shipping" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:text-charcoal transition-colors">Shipping</Link>
+          </div>
         </div>
 
         {/* CENTER: QUICK LINKS */}

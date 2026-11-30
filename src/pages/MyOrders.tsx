@@ -39,8 +39,14 @@ const MyOrders = () => {
         );
         const snap = await getDocs(q);
         const fetchedOrders = snap.docs
-          .map(doc => ({ id: doc.id, ...doc.data() }))
-          .filter((order: any) => order.status !== 'Payment Timeout' && order.status !== 'Pending Payment');
+          .map(doc => ({ id: doc.id, ...doc.data() } as any))
+          .filter((order: any) => {
+            if (order.status === 'Pending Payment') {
+              const hasAttempts = (Array.isArray(order.razorpayOrderIds) && order.razorpayOrderIds.length > 0) || Boolean(order.razorpayOrderId);
+              return hasAttempts;
+            }
+            return true;
+          });
         
         fetchedOrders.sort((a: any, b: any) => {
           const aTime = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
@@ -76,8 +82,11 @@ const MyOrders = () => {
       case 'Shipping': return <Package size={14} className="text-orange-500" />;
       case 'Ready to Deliver': return <Truck size={14} className="text-blue-500" />;
       case 'Delivered Successfully': return <CheckCircle2 size={14} className="text-green-600" />;
-      case 'Payment Timeout': return <XCircle size={14} className="text-red-500" />;
-      case 'Pending Payment': return <Clock size={14} className="text-yellow-600" />;
+      case 'Payment Failed':
+      case 'Payment Cancelled':
+      case 'Payment Timeout':
+      case 'Cancelled': return <XCircle size={14} className="text-red-500" />;
+      case 'Pending Payment': return <Clock size={14} className="text-amber-500" />;
       default: return <Clock size={14} className="text-charcoal/50" />;
     }
   };
@@ -181,14 +190,24 @@ const MyOrders = () => {
             </div>
               {/* Status Timeline */}
               <div className="border border-charcoal/10 rounded-lg md:rounded-xl p-4 md:p-6 mb-6 md:mb-8 bg-white shadow-sm w-full min-w-0">
-                {selectedItem.orderStatus === 'Cancelled' ? (
-                  <div className="flex items-center gap-3 text-red-600">
+                {['Cancelled', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'].includes(selectedItem.orderStatus) ? (
+                  <div className="flex items-center gap-3 text-red-600 bg-red-50 p-4 rounded-lg border border-red-200">
                     <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center">
                       <X size={16} />
                     </div>
                     <div>
-                      <p className="font-bold text-sm md:text-base">Order Cancelled</p>
+                      <p className="font-bold text-sm md:text-base">{selectedItem.orderStatus}</p>
                       <p className="text-xs md:text-sm text-red-600/70">{selectedItem.orderDateStr}</p>
+                    </div>
+                  </div>
+                ) : selectedItem.orderStatus === 'Pending Payment' ? (
+                  <div className="flex items-center gap-3 text-amber-700 bg-amber-50 p-4 rounded-lg border border-amber-200">
+                    <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center">
+                      <Clock size={16} className="text-amber-600" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-sm md:text-base">Payment being confirmed</p>
+                      <p className="text-xs md:text-sm text-amber-700/70">We are verifying your transaction. Status will update shortly.</p>
                     </div>
                   </div>
                 ) : (
@@ -227,10 +246,12 @@ const MyOrders = () => {
                     
                     {/* Details below timeline */}
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mt-6 pt-4 border-t border-gray-100">
-                      <div>
-                        <p className="text-xs md:text-sm text-charcoal/60">Expected Delivery</p>
-                        <p className="font-semibold text-sm md:text-base text-charcoal">10-15 Business Days</p>
-                      </div>
+                      {selectedItem.orderStatus !== 'Delivered Successfully' && (
+                        <div>
+                          <p className="text-xs md:text-sm text-charcoal/60">Expected Delivery</p>
+                          <p className="font-semibold text-sm md:text-base text-charcoal">7 - 10 Days</p>
+                        </div>
+                      )}
                       
                       {selectedItem.originalOrder?.trackingId && (
                         <div className="bg-[#fcfbf9] border border-[#e0d5c1] px-4 py-2 rounded-md">
@@ -272,42 +293,38 @@ const MyOrders = () => {
                 <h4 className="font-bold text-charcoal text-[12px] md:text-base">Price details</h4>
                 <ChevronDown size={16} className={`md:w-[20px] md:h-[20px] text-charcoal/40 transition-transform duration-300 ${showPrice ? 'rotate-180' : ''}`} />
               </div>
-              {showPrice && (
-                <div className="p-3 md:p-4 bg-[#FAF8F5] text-[11px] md:text-sm text-charcoal/80 animate-fade-in w-full min-w-0">
-                  <div className="flex justify-between mb-1.5 md:mb-2">
-                    <span>Selling Price (x{selectedItem.quantity})</span>
-                    <span>{selectedItem.price}</span>
+              {showPrice && (() => {
+                const unitPrice = Number(String(selectedItem.price).replace(/[^0-9.]/g, '')) || 0;
+                const qty = Number(selectedItem.quantity) || 1;
+                const lineTotal = unitPrice * qty;
+                const shippingCost = Number(selectedItem.originalOrder?.shippingCost) || 0;
+                const orderTotal = selectedItem.originalOrder?.totalAmount ?? (lineTotal + shippingCost);
+
+                return (
+                  <div className="p-3 md:p-4 bg-[#FAF8F5] text-[11px] md:text-sm text-charcoal/80 animate-fade-in w-full min-w-0">
+                    <div className="flex justify-between mb-1.5 md:mb-2">
+                      <span>Item Price ({selectedItem.price} × {qty})</span>
+                      <span className="font-medium text-charcoal">₹ {lineTotal}</span>
+                    </div>
+                    
+                    <div className="flex justify-between mb-3 md:mb-4 border-b border-charcoal/10 pb-3 md:pb-4">
+                      <span>Shipping Fee</span>
+                      <span className={shippingCost === 0 ? "text-green-600 font-medium" : "font-medium text-charcoal"}>
+                        {shippingCost === 0 ? "FREE" : `₹ ${shippingCost}`}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between font-bold text-charcoal text-[13px] md:text-base">
+                      <span>Order Total</span>
+                      <span>₹ {orderTotal}</span>
+                    </div>
+                    
+                    <p className="text-[10px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
+                      Paid by {selectedItem.originalOrder?.paymentMode === 'TEST' ? 'Test Mode' : 'UPI Transfer'}
+                    </p>
                   </div>
-                  
-                  {selectedItem.originalOrder?.shippingCost > 0 ? (
-                    <>
-                      <div className="flex justify-between mb-3 md:mb-4 border-b border-charcoal/10 pb-3 md:pb-4">
-                        <span>Order Shipping Fee</span>
-                        <span className="font-medium text-charcoal">₹ {selectedItem.originalOrder.shippingCost}</span>
-                      </div>
-                      <div className="flex justify-between font-bold text-charcoal text-[13px] md:text-base">
-                        <span>Order Grand Total</span>
-                        <span>₹ {selectedItem.originalOrder.totalAmount}</span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex justify-between mb-3 md:mb-4 border-b border-charcoal/10 pb-3 md:pb-4">
-                        <span>Shipping Fee</span>
-                        <span className="text-green-600 font-medium">FREE</span>
-                      </div>
-                      <div className="flex justify-between font-bold text-charcoal text-[13px] md:text-base">
-                        <span>Total Amount</span>
-                        <span>{selectedItem.price}</span>
-                      </div>
-                    </>
-                  )}
-                  
-                  <p className="text-[10px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
-                    Paid by {selectedItem.originalOrder?.paymentMode === 'TEST' ? 'Test Mode' : 'UPI Transfer'}
-                  </p>
-                </div>
-              )}
+                );
+              })()}
             </div>
 
           </div>
@@ -426,6 +443,10 @@ const MyOrders = () => {
                           <button 
                             onClick={(e) => {
                               e.preventDefault();
+                              if (product.sizes?.length > 0) {
+                                navigate(`/product/${product.id}`);
+                                return;
+                              }
                               addToCart({
                                 id: product.id,
                                 name: product.name,
@@ -507,31 +528,52 @@ const MyOrders = () => {
               </div>
 
               {/* Price & Status (Right Side) */}
-              <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[220px] flex-shrink-0 border-t md:border-t-0 border-charcoal/10 pt-3 md:pt-0 mt-2 md:mt-0 min-w-0">
-                <div className="flex flex-col items-start md:items-end mb-0 md:mb-2">
-                  {item.originalOrder?.shippingCost > 0 ? (
-                    <p className="font-semibold text-charcoal text-[13px] md:text-sm">Total: ₹ {item.originalOrder.totalAmount}</p>
-                  ) : (
-                    <p className="font-semibold text-charcoal text-[13px] md:text-sm">{item.price}</p>
-                  )}
-                </div>
-                <div className="text-right flex flex-col items-end min-w-0">
-                    {item.originalOrder?.trackingId && (
-                      <div className="bg-[#fcfbf9] border border-[#e0d5c1] px-2 py-1 rounded mb-1 text-[10px] md:text-xs">
-                        <span className="text-[#C4A47C] font-semibold">Tracking:</span> {item.originalOrder.trackingId}
+              {(() => {
+                const unitPrice = Number(String(item.price).replace(/[^0-9.]/g, '')) || 0;
+                const qty = Number(item.quantity) || 1;
+                const lineTotal = unitPrice * qty;
+                const orderTotal = item.originalOrder?.totalAmount ?? lineTotal;
+                const isFailedOrCancelled = ['Cancelled', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'].includes(item.orderStatus);
+                const isPending = item.orderStatus === 'Pending Payment';
+                const isFinalOrFailed = ['Delivered Successfully', 'Cancelled', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'].includes(item.orderStatus);
+
+                return (
+                  <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[220px] flex-shrink-0 border-t md:border-t-0 border-charcoal/10 pt-3 md:pt-0 mt-2 md:mt-0 min-w-0">
+                    <div className="flex flex-col items-start md:items-end mb-0 md:mb-2">
+                      <p className="font-semibold text-charcoal text-[13px] md:text-sm">₹ {lineTotal}</p>
+                      <p className="text-[10px] md:text-xs text-charcoal/50">Order Total: ₹ {orderTotal}</p>
+                    </div>
+                    <div className="text-right flex flex-col items-end min-w-0">
+                      {item.originalOrder?.trackingId && !isFailedOrCancelled && (
+                        <div className="bg-[#fcfbf9] border border-[#e0d5c1] px-2 py-1 rounded mb-1 text-[10px] md:text-xs">
+                          <span className="text-[#C4A47C] font-semibold">Tracking:</span> {item.originalOrder.trackingId}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-end gap-1 md:gap-1.5 text-[10px] md:text-xs font-medium">
+                        {getStatusIcon(item.orderStatus)}
+                        <span className={
+                          isFailedOrCancelled
+                            ? 'text-red-600'
+                            : isPending
+                            ? 'text-amber-600'
+                            : 'text-green-700'
+                        }>
+                          {isPending
+                            ? 'Payment being confirmed'
+                            : item.orderStatus === 'Order Confirmed'
+                            ? `Confirmed on ${item.orderDateStr}`
+                            : `${item.orderStatus} on ${item.orderDateStr}`}
+                        </span>
                       </div>
-                    )}
-                  <div className="flex items-center justify-end gap-1 md:gap-1.5 text-[10px] md:text-xs font-medium">
-                    {getStatusIcon(item.orderStatus)}
-                    <span className={item.orderStatus === 'Cancelled' ? 'text-red-600' : 'text-green-700'}>
-                      {item.orderStatus === 'Order Confirmed' ? `Confirmed on ${item.orderDateStr}` : `${item.orderStatus} on ${item.orderDateStr}`}
-                    </span>
+                      {!isFinalOrFailed && (
+                        <p className="text-[9px] md:text-[10px] text-[#C4A47C] font-semibold mt-1">
+                          Expected Delivery: 7 - 10 Days
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-[9px] md:text-[10px] text-[#C4A47C] font-semibold mt-1">
-                      Expected Delivery: 10-15 Days
-                    </p>
-                </div>
-              </div>
+                );
+              })()}
             </div>
           ))}
         </div>
@@ -581,6 +623,10 @@ const MyOrders = () => {
                         <button 
                           onClick={(e) => {
                             e.preventDefault();
+                            if (product.sizes?.length > 0) {
+                              navigate(`/product/${product.id}`);
+                              return;
+                            }
                             addToCart({
                               id: product.id,
                               name: product.name,

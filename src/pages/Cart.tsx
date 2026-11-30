@@ -38,7 +38,7 @@ const Cart = () => {
             {cartItems.map(item => (
               <div key={item.id} className="flex gap-4 md:gap-6 py-4 md:py-6 border-b border-charcoal/10 group min-w-0">
                 {/* Item Image */}
-                <Link to={`/product/${item.id}`} className="w-24 md:w-32 aspect-[4/5] bg-cream rounded-lg overflow-hidden flex-shrink-0">
+                <Link to={`/product/${item.productId || item.id}`} className="w-24 md:w-32 aspect-[4/5] bg-cream rounded-lg overflow-hidden flex-shrink-0">
                   <img src={item.image} alt={item.name} className="w-full h-full object-cover mix-blend-multiply transition-transform duration-500 group-hover:scale-105" />
                 </Link>
                 
@@ -77,7 +77,9 @@ const Cart = () => {
                       <span className="w-6 md:w-8 text-center text-xs md:text-sm font-medium text-charcoal">{item.quantity}</span>
                       <button 
                         onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                        className="text-charcoal/60 hover:text-charcoal p-1 transition-colors"
+                        disabled={item.stock != null && item.quantity >= item.stock}
+                        className={`text-charcoal/60 hover:text-charcoal p-1 transition-colors ${item.stock != null && item.quantity >= item.stock ? 'opacity-30 cursor-not-allowed' : ''}`}
+                        title={item.stock != null && item.quantity >= item.stock ? `Only ${item.stock} in stock` : undefined}
                       >
                         <Plus size={12} className="md:w-[14px] md:h-[14px]" />
                       </button>

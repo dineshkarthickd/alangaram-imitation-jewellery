@@ -1,34 +1,38 @@
 import React, { useState, useEffect } from 'react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { Loader2, CheckCircle2, Send, Bot, AlertCircle } from 'lucide-react';
 
 const AdminStoreSettings = () => {
   const { currentUser } = useAuth();
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSuccess, setSettingsSuccess] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [settingsErrors, setSettingsErrors] = useState<Record<string, string>>({});
 
-  const [bannerText, setBannerText] = useState('Loading...');
+  const [bannerText, setBannerText] = useState('');
   const [bannerDesign, setBannerDesign] = useState<1 | 2 | 3 | 4>(1);
   const [adminEmail1, setAdminEmail1] = useState('');
   const [adminEmail2, setAdminEmail2] = useState('');
 
   // Dynamic Telegram Notification Keys
-  const [telegramBotToken, setTelegramBotToken] = useState('9266471231:AAEFxlYJeyMItwIPJ5HikNHBxUBc8zYJLmg');
-  const [telegramChatId, setTelegramChatId] = useState('7232146507');
+  const [telegramBotToken, setTelegramBotToken] = useState('');
+  const [telegramChatId, setTelegramChatId] = useState('');
   const [isTestingTelegram, setIsTestingTelegram] = useState(false);
   const [testTelegramResult, setTestTelegramResult] = useState<{ success: boolean; message: string } | null>(null);
 
   useEffect(() => {
     const fetchSettings = async () => {
+      setIsInitialLoading(true);
+      setGlobalError(null);
       try {
         const bannerSnap = await getDoc(doc(db, 'settings', 'banner'));
         if (bannerSnap.exists()) {
-          if (bannerSnap.data().text) setBannerText(bannerSnap.data().text);
-          if (bannerSnap.data().design) setBannerDesign(bannerSnap.data().design);
+          const bData = bannerSnap.data();
+          if (bData.text && bData.text !== 'Loading...') setBannerText(bData.text);
+          if (bData.design) setBannerDesign(bData.design);
         }
         
         const adminSnap = await getDoc(doc(db, 'settings', 'admins'));
@@ -36,8 +40,8 @@ const AdminStoreSettings = () => {
           const emails = adminSnap.data().emails;
           setAdminEmail1(emails[0] || '');
           setAdminEmail2(emails[1] || '');
-        } else {
-          setAdminEmail1('dineshkarthick1610@gmail.com');
+        } else if (currentUser?.email) {
+          setAdminEmail1(currentUser.email);
         }
 
         const telegramSnap = await getDoc(doc(db, 'settings', 'telegram'));
@@ -48,10 +52,13 @@ const AdminStoreSettings = () => {
         }
       } catch (error) {
         console.error('Error fetching settings:', error);
+        setGlobalError("Failed to load store settings from database. Please refresh.");
+      } finally {
+        setIsInitialLoading(false);
       }
     };
     fetchSettings();
-  }, []);
+  }, [currentUser]);
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -65,9 +72,13 @@ const AdminStoreSettings = () => {
     setTestTelegramResult(null);
 
     try {
+      const token = currentUser ? await currentUser.getIdToken() : '';
       const res = await fetch('/api/send-telegram', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({
           testAlert: true,
           customBotToken: telegramBotToken.trim(),
@@ -90,13 +101,14 @@ const AdminStoreSettings = () => {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isInitialLoading) return;
     setSettingsLoading(true);
     setSettingsSuccess(false);
     setGlobalError(null);
 
     const errors: Record<string, string> = {};
     if (!adminEmail1.trim()) errors.adminEmail1 = "Primary Admin Email is required";
-    if (!bannerText.trim()) errors.bannerText = "Banner Text is required";
+    if (!bannerText.trim() || bannerText.trim() === 'Loading...') errors.bannerText = "Valid Banner Text is required";
 
     if (Object.keys(errors).length > 0) {
       setSettingsErrors(errors);
@@ -106,22 +118,33 @@ const AdminStoreSettings = () => {
     
     setSettingsErrors({});
 
-    try {
-      await setDoc(doc(db, "settings", "banner"), { text: bannerText, design: bannerDesign, updatedAt: new Date() });
-      
-      const emails = [adminEmail1.trim(), adminEmail2.trim()].filter(Boolean);
-      if (emails.length === 0) {
-        emails.push(currentUser?.email || 'dineshkarthick1610@gmail.com');
-        setAdminEmail1(emails[0]);
-      }
-      await setDoc(doc(db, "settings", "admins"), { emails, updatedAt: new Date() });
+    // Trim and lowercase all admin emails
+    const emails = [adminEmail1.trim().toLowerCase(), adminEmail2.trim().toLowerCase()].filter(Boolean);
+    const currentAdminEmail = currentUser?.email ? currentUser.email.trim().toLowerCase() : '';
+    if (currentAdminEmail && !emails.includes(currentAdminEmail)) {
+      setGlobalError(`You cannot remove your own email (${currentUser?.email}) from the admin list.`);
+      setSettingsLoading(false);
+      scrollToTop();
+      return;
+    }
 
-      // Save dynamic Telegram credentials
-      await setDoc(doc(db, "settings", "telegram"), {
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, "settings", "banner"), { 
+        text: bannerText.trim(), 
+        design: bannerDesign, 
+        updatedAt: new Date() 
+      });
+      batch.set(doc(db, "settings", "admins"), { 
+        emails, 
+        updatedAt: new Date() 
+      });
+      batch.set(doc(db, "settings", "telegram"), {
         botToken: telegramBotToken.trim(),
         chatId: telegramChatId.trim(),
         updatedAt: new Date()
       });
+      await batch.commit();
       
       setSettingsSuccess(true);
       scrollToTop();
@@ -181,7 +204,7 @@ const AdminStoreSettings = () => {
 
         {/* Banner Section */}
         <div className="min-w-0">
-          <h3 className="text-lg font-serif text-charcoal mb-4 border-b border-charcoal/10 pb-2">Offer Banner Alternation</h3>
+          <h3 className="text-lg font-serif text-charcoal mb-4 border-b border-charcoal/10 pb-2">Offer Banner</h3>
           <div className="space-y-4 md:space-y-8 mt-4 min-w-0">
             <div className="min-w-0">
               <label className="block text-[10px] md:text-sm uppercase tracking-wider text-charcoal/70 mb-2 md:mb-3">Banner Text</label>
@@ -228,7 +251,7 @@ const AdminStoreSettings = () => {
                 value={telegramBotToken} 
                 onChange={(e) => setTelegramBotToken(e.target.value)}
                 className="w-full bg-white/70 border border-charcoal/20 rounded-lg px-3 py-2 md:py-2.5 outline-none focus:border-[#C4A47C] transition-colors text-[11px] md:text-sm font-mono"
-                placeholder="e.g. 9266471231:AAEFxlYJeyM..."
+                placeholder="123456789:ABC..."
               />
               <p className="text-[9px] md:text-[11px] text-charcoal/50 mt-1">From @BotFather on Telegram</p>
             </div>
@@ -240,7 +263,7 @@ const AdminStoreSettings = () => {
                 value={telegramChatId} 
                 onChange={(e) => setTelegramChatId(e.target.value)}
                 className="w-full bg-white/70 border border-charcoal/20 rounded-lg px-3 py-2 md:py-2.5 outline-none focus:border-[#C4A47C] transition-colors text-[11px] md:text-sm font-mono"
-                placeholder="e.g. 7232146507"
+                placeholder="123456789"
               />
               <p className="text-[9px] md:text-[11px] text-charcoal/50 mt-1">Your user or channel ID from @userinfobot</p>
             </div>
@@ -270,8 +293,8 @@ const AdminStoreSettings = () => {
           </div>
         </div>
 
-        <button type="submit" disabled={settingsLoading} className="btn-luxury btn-luxury-solid w-full py-4 flex items-center justify-center gap-2 mt-4">
-          {settingsLoading ? <><Loader2 className="animate-spin" size={20} /> Saving Settings...</> : <><CheckCircle2 size={20} /> Save All Settings</>}
+        <button type="submit" disabled={settingsLoading || isInitialLoading} className="btn-luxury btn-luxury-solid w-full py-4 flex items-center justify-center gap-2 mt-4 disabled:opacity-50">
+          {settingsLoading ? <><Loader2 className="animate-spin" size={20} /> Saving Settings...</> : isInitialLoading ? <><Loader2 className="animate-spin" size={20} /> Loading Settings...</> : <><CheckCircle2 size={20} /> Save All Settings</>}
         </button>
       </form>
     </div>

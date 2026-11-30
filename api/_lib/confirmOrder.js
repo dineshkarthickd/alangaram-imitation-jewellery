@@ -1,0 +1,160 @@
+import { FieldValue } from 'firebase-admin/firestore';
+import { adminDb } from './firebaseAdmin.js';
+import { sendOrderEmail, sendTelegramOrderAlert, sendTelegramIssueAlert } from './notify.js';
+
+export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayPaymentId, paidAmountPaise, source, expectedUserId }) {
+  if (!adminDb) {
+    const err = new Error('Database unavailable');
+    err.status = 500;
+    throw err;
+  }
+
+  const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
+
+  const txResult = await adminDb.runTransaction(async (transaction) => {
+    const orderDoc = await transaction.get(orderRef);
+    if (!orderDoc.exists) {
+      const err = new Error('Order not found');
+      err.status = 404;
+      throw err;
+    }
+
+    const orderData = orderDoc.data();
+
+    if (expectedUserId && orderData.userId !== expectedUserId) {
+      const err = new Error('Forbidden: You do not own this order');
+      err.status = 403;
+      throw err;
+    }
+
+    // Check that Razorpay order matches: either in razorpayOrderIds array or legacy razorpayOrderId
+    const matchesRazorpayOrder = 
+      (Array.isArray(orderData.razorpayOrderIds) && orderData.razorpayOrderIds.includes(razorpayOrderId)) ||
+      orderData.razorpayOrderId === razorpayOrderId;
+
+    if (!matchesRazorpayOrder) {
+      const err = new Error('Payment order mismatch');
+      err.status = 400;
+      throw err;
+    }
+
+    // Idempotent branch: if already confirmed with this razorpayPaymentId
+    if (orderData.transactionId === razorpayPaymentId) {
+      return { success: true, alreadyProcessed: true, order: { ...orderData, id: orderDoc.id } };
+    }
+
+    // Confirmable statuses: ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout']
+    const CONFIRMABLE_STATUSES = ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'];
+    if (!CONFIRMABLE_STATUSES.includes(orderData.status)) {
+      const err = new Error(`Order status conflict: '${orderData.status}' is not confirmable`);
+      err.status = 409;
+      throw err;
+    }
+
+    // Verify paid amount if provided
+    if (paidAmountPaise != null) {
+      const expectedPaise = Math.round(Number(orderData.totalAmount) * 100);
+      const paidPaiseNum = Number(paidAmountPaise);
+      if (paidPaiseNum !== expectedPaise) {
+        return {
+          mismatch: true,
+          order: { ...orderData, id: orderDoc.id },
+          paymentId: razorpayPaymentId,
+          paidPaise: paidPaiseNum,
+          expectedPaise
+        };
+      }
+    }
+
+    // Group product quantities per doc ID
+    const items = Array.isArray(orderData.items) ? orderData.items : [];
+    const productQtys = new Map();
+    for (const item of items) {
+      const docId = String(item.productId ?? item.id);
+      const qty = Number(item.quantity) || 1;
+      productQtys.set(docId, (productQtys.get(docId) || 0) + qty);
+    }
+
+    // Read all products in transaction
+    const productSnaps = new Map();
+    for (const docId of productQtys.keys()) {
+      const pRef = adminDb.collection('products').doc(docId);
+      const pSnap = await transaction.get(pRef);
+      productSnaps.set(docId, { ref: pRef, snap: pSnap });
+    }
+
+    let stockIssue = false;
+    for (const [docId, totalQty] of productQtys.entries()) {
+      const { ref: pRef, snap: pSnap } = productSnaps.get(docId);
+      if (pSnap.exists) {
+        const currentStock = Number(pSnap.data().stock) || 0;
+        if (currentStock < totalQty) {
+          stockIssue = true;
+        }
+        const updatedStock = Math.max(0, currentStock - totalQty);
+        transaction.update(pRef, { stock: updatedStock });
+      } else {
+        stockIssue = true;
+      }
+    }
+
+    const updatePayload = {
+      status: 'Order Confirmed',
+      transactionId: razorpayPaymentId,
+      confirmedBy: source || 'client-verify',
+      paidAt: FieldValue.serverTimestamp()
+    };
+
+    if (stockIssue) {
+      updatePayload.stockIssue = true;
+    }
+
+    transaction.update(orderRef, updatePayload);
+
+    return {
+      success: true,
+      alreadyProcessed: false,
+      order: { ...orderData, ...updatePayload, id: orderDoc.id }
+    };
+  });
+
+  if (txResult.mismatch) {
+    const { order, paymentId, paidPaise, expectedPaise } = txResult;
+    const alertsSent = Array.isArray(order.alertsSent) ? order.alertsSent : [];
+    const shouldAlert = !alertsSent.includes('amount_mismatch');
+    const updatedAlerts = shouldAlert ? [...alertsSent, 'amount_mismatch'] : alertsSent;
+
+    await orderRef.update({
+      paymentMismatch: {
+        paymentId,
+        paidPaise,
+        expectedPaise
+      },
+      alertsSent: updatedAlerts
+    });
+
+    if (shouldAlert) {
+      const paidRupees = paidPaise / 100;
+      const expectedRupees = expectedPaise / 100;
+      await sendTelegramIssueAlert(
+        order,
+        'amount_mismatch',
+        `Paid ₹${paidRupees}, expected ₹${expectedRupees}. Refund or adjust manually.`
+      ).catch(alertErr => console.error("Failed to send mismatch alert:", alertErr));
+    }
+
+    const err = new Error('Paid amount does not match order amount');
+    err.status = 400;
+    throw err;
+  }
+
+  // Notify only when NOT alreadyProcessed
+  if (!txResult.alreadyProcessed) {
+    await Promise.allSettled([
+      sendOrderEmail(txResult.order).catch(err => console.error("Email notification error:", err)),
+      sendTelegramOrderAlert(txResult.order).catch(err => console.error("Telegram notification error:", err))
+    ]);
+  }
+
+  return txResult;
+}

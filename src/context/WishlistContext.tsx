@@ -13,6 +13,7 @@ export interface WishlistItem {
   hasOffer?: boolean;
   offerPercentage?: number;
   stock?: number;
+  sizes?: string[];
 }
 
 interface WishlistContextType {
@@ -26,13 +27,28 @@ interface WishlistContextType {
 const WishlistContext = createContext<WishlistContextType | undefined>(undefined);
 
 export const WishlistProvider = ({ children }: { children: ReactNode }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, loading } = useAuth();
   const [isCloudSynced, setIsCloudSynced] = useState(false);
 
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>(() => {
-    const saved = localStorage.getItem('alangaram_wishlist');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('alangaram_wishlist');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
+
+  // Clear state and localStorage on user sign-out
+  useEffect(() => {
+    if (!loading && !currentUser) {
+      setIsCloudSynced(false);
+      setWishlistItems([]);
+      try {
+        localStorage.removeItem('alangaram_wishlist');
+      } catch {}
+    }
+  }, [currentUser, loading]);
 
   // 1. Initial Sync when user logs in
   useEffect(() => {
@@ -44,7 +60,12 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
           const cloudData = snap.exists() ? snap.data().wishlist || [] : [];
           
           // Merge local and cloud data, preferring unique items by ID
-          const localData = JSON.parse(localStorage.getItem('alangaram_wishlist') || '[]');
+          let localData: WishlistItem[] = [];
+          try {
+            localData = JSON.parse(localStorage.getItem('alangaram_wishlist') || '[]');
+          } catch {
+            localData = [];
+          }
           const merged = [...cloudData];
           
           localData.forEach((localItem: WishlistItem) => {

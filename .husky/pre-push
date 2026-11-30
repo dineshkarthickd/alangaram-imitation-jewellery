@@ -18,8 +18,7 @@ Branch names in this project must adhere to this contract:
 Please rename your branch using: git branch -m <new-name>
 "
 
-if [[ ! $local_branch_name =~ $valid_branch_regex ]]
-then
+if ! printf '%s' "$local_branch_name" | grep -Eq "$valid_branch_regex"; then
     echo "$message"
     exit 1
 fi

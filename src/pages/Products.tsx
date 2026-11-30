@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { collection, getDocs, query, orderBy } from 'firebase/firestore';
@@ -8,6 +8,7 @@ import { Loader2, Heart, ChevronDown } from 'lucide-react';
 
 const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const categoryParam = searchParams.get('category') || 'all';
   
   const activeCategory = categoryParam;
@@ -209,7 +210,8 @@ const Products = () => {
                         basePrice: `₹ ${product.basePrice}`,
                         hasOffer: product.hasOffer,
                         offerPercentage: product.offerPercentage,
-                        stock: product.stock
+                        stock: product.stock,
+                        sizes: product.sizes
                       });
                     }
                   }}
@@ -239,6 +241,10 @@ const Products = () => {
                     <button 
                       onClick={(e) => {
                         e.preventDefault();
+                        if (product.sizes?.length > 0) {
+                          navigate(`/product/${product.id}`);
+                          return;
+                        }
                         addToCart({
                           id: product.id,
                           name: product.name,

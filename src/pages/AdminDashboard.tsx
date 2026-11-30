@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '../config/firebase';
 import { ImageIcon, LayoutList, MessageSquare, Package, Settings2, FileText } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
@@ -15,6 +17,20 @@ const AdminDashboard = () => {
   
   const [editingProduct, setEditingProduct] = useState<any | null>(null);
   const [lowStockCount, setLowStockCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const fetchLowStock = async () => {
+      try {
+        const snap = await getDocs(collection(db, 'products'));
+        const count = snap.docs.filter(d => (Number(d.data().stock) || 0) < 3).length;
+        setLowStockCount(count);
+      } catch (err) {
+        console.error("Failed to fetch low stock count on dashboard load:", err);
+      }
+    };
+    fetchLowStock();
+  }, [isAdmin]);
 
   if (authLoading) return null;
   if (!isAdmin) return <Navigate to="/" replace />;

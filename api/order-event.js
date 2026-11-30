@@ -1,0 +1,97 @@
+import { adminDb } from './_lib/firebaseAdmin.js';
+import { requireUser } from './_lib/auth.js';
+import { sendTelegramIssueAlert } from './_lib/notify.js';
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  let decoded;
+  try {
+    decoded = await requireUser(req);
+  } catch (err) {
+    return res.status(err.status || 401).json({ error: err.message || 'Unauthorized' });
+  }
+
+  if (!adminDb) {
+    return res.status(500).json({ error: 'Database service unavailable' });
+  }
+
+  const { firebase_order_id, event, detail } = req.body || {};
+
+  if (!firebase_order_id || !event) {
+    return res.status(400).json({ error: 'firebase_order_id and event are required' });
+  }
+
+  const allowedEvents = ['payment_failed', 'checkout_closed', 'verification_failed'];
+  if (!allowedEvents.includes(event)) {
+    return res.status(400).json({ error: 'Invalid event type' });
+  }
+
+  const orderRef = adminDb.collection('orders').doc(firebase_order_id);
+
+  try {
+    let shouldAlert = false;
+    let orderData = null;
+
+    await adminDb.runTransaction(async (transaction) => {
+      const orderDoc = await transaction.get(orderRef);
+      if (!orderDoc.exists) {
+        const error = new Error('Order not found');
+        error.status = 404;
+        throw error;
+      }
+
+      orderData = { id: orderDoc.id, ...orderDoc.data() };
+
+      if (orderData.userId !== decoded.uid) {
+        const error = new Error('Forbidden: order does not belong to user');
+        error.status = 403;
+        throw error;
+      }
+
+      const alertsSent = Array.isArray(orderData.alertsSent) ? [...orderData.alertsSent] : [];
+      const updates = {};
+
+      if (event === 'payment_failed') {
+        if (detail) {
+          updates.failureReason = detail;
+        }
+      } else if (event === 'checkout_closed') {
+        if (orderData.status === 'Pending Payment') {
+          updates.status = 'Payment Cancelled';
+          orderData.status = 'Payment Cancelled';
+        }
+      } else if (event === 'verification_failed') {
+        if (detail) {
+          updates.verificationError = detail;
+        }
+      }
+
+      if (!alertsSent.includes(event)) {
+        alertsSent.push(event);
+        updates.alertsSent = alertsSent;
+        shouldAlert = true;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        transaction.update(orderRef, updates);
+      }
+    });
+
+    if (shouldAlert && orderData) {
+      try {
+        await sendTelegramIssueAlert(orderData, event, detail);
+      } catch (alertErr) {
+        console.error('Failed to send telegram issue alert in order-event:', alertErr);
+      }
+    }
+
+    return res.status(200).json({ success: true, event });
+  } catch (err) {
+    console.error('Error handling order-event:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'Failed to record event' });
+  }
+}
