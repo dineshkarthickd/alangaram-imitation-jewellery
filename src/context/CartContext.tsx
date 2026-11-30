@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../config/firebase';
+import { db, auth } from '../config/firebase';
 import { parsePrice } from '../utils/price';
 
 export interface CartItem {
@@ -55,6 +55,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCartItems([]);
         try {
           localStorage.removeItem('alangaram_cart');
+          localStorage.removeItem('alangaram_guest_cart');
         } catch {}
       }
 
@@ -66,28 +67,47 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const syncWithCloud = async () => {
       if (currentUser) {
+        const syncUid = currentUser.uid;
         try {
-          const userRef = doc(db, 'users', currentUser.uid);
+          const userRef = doc(db, 'users', syncUid);
           const snap = await getDoc(userRef);
-          const cloudData = snap.exists() ? snap.data().cart || [] : [];
-          
-          let localData: CartItem[] = [];
-          try {
-            localData = JSON.parse(localStorage.getItem('alangaram_cart') || '[]');
-          } catch {
-            localData = [];
+
+          // If auth user changed while the sync was in flight, ignore the result
+          if (auth.currentUser?.uid !== syncUid) {
+            return;
           }
-          const merged = [...cloudData];
-          
-          localData.forEach((localItem: CartItem) => {
-            const existing = merged.find(c => c.id === localItem.id);
+
+          // Cloud copy is the source of truth
+          const cloudData: CartItem[] = snap.exists() ? (snap.data().cart || []) : [];
+          const merged: CartItem[] = [...cloudData];
+
+          // Add only items that were added while logged out (guest session)
+          let guestData: CartItem[] = [];
+          try {
+            guestData = JSON.parse(localStorage.getItem('alangaram_guest_cart') || '[]');
+          } catch {
+            guestData = [];
+          }
+
+          guestData.forEach((guestItem: CartItem) => {
+            const existing = merged.find(c => c.id === guestItem.id);
             if (!existing) {
-              merged.push(localItem);
+              merged.push(guestItem);
             } else {
-              existing.quantity = Math.max(existing.quantity, localItem.quantity);
-              if (localItem.stock != null) existing.stock = localItem.stock;
+              const combinedQty = existing.quantity + guestItem.quantity;
+              existing.quantity = existing.stock != null ? Math.min(combinedQty, existing.stock) : combinedQty;
+              if (guestItem.stock != null) existing.stock = guestItem.stock;
             }
           });
+
+          // Clear guest session additions once merged
+          try {
+            localStorage.removeItem('alangaram_guest_cart');
+          } catch {}
+
+          if (auth.currentUser?.uid !== syncUid) {
+            return;
+          }
 
           setCartItems(merged);
           await setDoc(userRef, { cart: merged }, { merge: true });
@@ -141,6 +161,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       Object.entries(product).filter(([, v]) => v !== undefined)
     ) as Omit<CartItem, 'quantity'>;
 
+    // Track in guest additions if user is not logged in
+    if (!currentUser) {
+      try {
+        const guestData: CartItem[] = JSON.parse(localStorage.getItem('alangaram_guest_cart') || '[]');
+        const existingIdx = guestData.findIndex(item => item.id === cleanProduct.id);
+        if (existingIdx >= 0) {
+          guestData[existingIdx].quantity += 1;
+        } else {
+          guestData.push({ ...cleanProduct, quantity: 1 });
+        }
+        localStorage.setItem('alangaram_guest_cart', JSON.stringify(guestData));
+      } catch {}
+    }
+
     setCartItems(prev => {
       const existing = prev.find(item => item.id === cleanProduct.id);
       if (existing) {
@@ -155,11 +189,28 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const removeFromCart = (id: string | number) => {
+    if (!currentUser) {
+      try {
+        const guestData: CartItem[] = JSON.parse(localStorage.getItem('alangaram_guest_cart') || '[]');
+        const updated = guestData.filter(item => item.id !== id);
+        localStorage.setItem('alangaram_guest_cart', JSON.stringify(updated));
+      } catch {}
+    }
     setCartItems(prev => prev.filter(item => item.id !== id));
   };
 
   const updateQuantity = (id: string | number, quantity: number) => {
     if (quantity < 1) return;
+    if (!currentUser) {
+      try {
+        const guestData: CartItem[] = JSON.parse(localStorage.getItem('alangaram_guest_cart') || '[]');
+        const existing = guestData.find(item => item.id === id);
+        if (existing) {
+          existing.quantity = quantity;
+          localStorage.setItem('alangaram_guest_cart', JSON.stringify(guestData));
+        }
+      } catch {}
+    }
     setCartItems(prev => prev.map(item => {
       if (item.id === id) {
         const finalQty = item.stock != null ? Math.min(quantity, item.stock) : quantity;
@@ -173,7 +224,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCartItems(prev => prev.map(item => item.id === id ? { ...item, price } : item));
   };
 
-  const clearCart = () => setCartItems([]);
+  const clearCart = () => {
+    setCartItems([]);
+    try {
+      localStorage.removeItem('alangaram_cart');
+      localStorage.removeItem('alangaram_guest_cart');
+    } catch {}
+    if (currentUser?.uid) {
+      setDoc(doc(db, 'users', currentUser.uid), { cart: [] }, { merge: true }).catch(err => {
+        console.error("Failed to clear cloud cart:", err);
+      });
+    }
+  };
 
   const cartCount = cartItems.reduce((total, item) => total + item.quantity, 0);
 

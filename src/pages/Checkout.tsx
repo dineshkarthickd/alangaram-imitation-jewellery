@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-import { collection, addDoc, doc, serverTimestamp, getDoc } from 'firebase/firestore';
+import { collection, addDoc, doc, serverTimestamp, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { ShoppingBag, AlertCircle, CheckCircle2, ChevronRight, ChevronDown, Loader2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -420,6 +420,9 @@ const Checkout = () => {
                     sessionStorage.removeItem('alangaram_verification_pending');
                   } catch {}
                   clearCart();
+                  if (currentUser?.uid) {
+                    setDoc(doc(db, 'users', currentUser.uid), { cart: [] }, { merge: true }).catch(console.error);
+                  }
                   setOrderSuccess(true);
                   fireSuccessConfetti();
                 } else {
