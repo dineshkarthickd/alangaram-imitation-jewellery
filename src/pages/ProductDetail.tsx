@@ -5,12 +5,27 @@ import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import ImageMagnifier from '../components/ImageMagnifier';
 import ReviewSection from '../components/ReviewSection';
-import { doc, getDoc, collection, query, where, limit, getDocs, orderBy } from 'firebase/firestore';
+import { doc, getDoc, collection, query, where, limit, getDocs } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { Pagination } from 'swiper/modules';
 import 'swiper/css';
 import 'swiper/css/pagination';
+
+const parseReviewTime = (createdAt: any): number => {
+  if (!createdAt) return 0;
+  if (typeof createdAt.toDate === 'function') {
+    return createdAt.toDate().getTime();
+  }
+  if (createdAt instanceof Date) {
+    return createdAt.getTime();
+  }
+  if (typeof createdAt.seconds === 'number') {
+    return createdAt.seconds * 1000;
+  }
+  const t = new Date(createdAt).getTime();
+  return isNaN(t) ? 0 : t;
+};
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -48,9 +63,12 @@ const ProductDetail = () => {
           setRelatedProducts(relSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.id !== data.id).slice(0, 4));
             
           // Fetch reviews (excluding hidden reviews)
-          const qRev = query(collection(db, 'products', id!, 'reviews'), orderBy('createdAt', 'desc'));
-          const revSnap = await getDocs(qRev);
-          setReviews(revSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter((r: any) => !r.isHidden));
+          const revSnap = await getDocs(collection(db, 'products', id!, 'reviews'));
+          const sortedReviews = revSnap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter((r: any) => !r.isHidden)
+            .sort((a: any, b: any) => parseReviewTime(b.createdAt) - parseReviewTime(a.createdAt));
+          setReviews(sortedReviews);
         } else {
           setProduct(null);
         }
@@ -67,9 +85,12 @@ const ProductDetail = () => {
 
   const refreshReviews = async () => {
     try {
-      const qRev = query(collection(db, 'products', id!, 'reviews'), orderBy('createdAt', 'desc'));
-      const revSnap = await getDocs(qRev);
-      setReviews(revSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter((r: any) => !r.isHidden));
+      const revSnap = await getDocs(collection(db, 'products', id!, 'reviews'));
+      const sortedReviews = revSnap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter((r: any) => !r.isHidden)
+        .sort((a: any, b: any) => parseReviewTime(b.createdAt) - parseReviewTime(a.createdAt));
+      setReviews(sortedReviews);
     } catch (error) {
       console.error("Error refreshing reviews:", error);
     }

@@ -21,8 +21,27 @@ service cloud.firestore {
       // Reviews subcollection
       match /reviews/{reviewId} {
         allow read: if true;
-        // Authenticated users can create reviews, admins can delete
-        allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
+        // Authenticated users can create one review per product, admins can delete
+        allow create: if request.auth != null
+          && reviewId == request.auth.uid
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['userId', 'userName', 'userImage', 'rating', 'comment', 'createdAt'])
+          && request.resource.data.rating is int
+          && request.resource.data.rating >= 1
+          && request.resource.data.rating <= 5
+          && request.resource.data.comment is string
+          && request.resource.data.comment.size() >= 1
+          && request.resource.data.comment.size() <= 1000
+          && (
+            ('name' in request.auth.token && request.auth.token.name != null && request.resource.data.userName == request.auth.token.name) ||
+            (!('name' in request.auth.token) && request.resource.data.userName == 'Anonymous User') ||
+            ('name' in request.auth.token && request.auth.token.name == null && request.resource.data.userName == 'Anonymous User')
+          )
+          && (
+            request.resource.data.userImage == null ||
+            ('picture' in request.auth.token && request.resource.data.userImage == request.auth.token.picture)
+          )
+          && request.resource.data.createdAt == request.time;
         allow update, delete: if isAdmin();
       }
     }

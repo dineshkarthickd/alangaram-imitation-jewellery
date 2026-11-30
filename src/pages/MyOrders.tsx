@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { collection, query, where, getDocs, addDoc, limit } from 'firebase/firestore';
+import { collection, query, where, getDocs, limit, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, ArrowLeft, Copy, Star, ChevronDown, Check, X } from 'lucide-react';
+import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, ArrowLeft, Copy, Star, ChevronDown, Check, X, UserCircle } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { parsePrice, formatPrice } from '../utils/price';
 
@@ -25,6 +25,8 @@ const MyOrders = () => {
   const [reviewText, setReviewText] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
+  const [alreadyReviewed, setAlreadyReviewed] = useState(false);
+  const [checkingReview, setCheckingReview] = useState(false);
 
   useEffect(() => {
     if (!currentUser) {
@@ -98,28 +100,46 @@ const MyOrders = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleOpenDetails = (item: any) => {
+  const handleOpenDetails = async (item: any) => {
     setSelectedItem(item);
     setShowDelivery(true);
     setShowPrice(true);
     setReviewSubmitted(false);
     setReviewText('');
     setReviewRating(5);
+    setAlreadyReviewed(false);
+
+    if (currentUser && item.orderStatus === 'Delivered Successfully') {
+      const prodId = String(item.productId || item.id);
+      setCheckingReview(true);
+      try {
+        const revSnap = await getDoc(doc(db, 'products', prodId, 'reviews', currentUser.uid));
+        if (revSnap.exists()) {
+          setAlreadyReviewed(true);
+        }
+      } catch (err) {
+        console.error('Failed to check existing review:', err);
+      } finally {
+        setCheckingReview(false);
+      }
+    }
   };
 
   const handleSubmitReview = async () => {
     if (!currentUser || !selectedItem || !reviewText.trim()) return;
     setSubmittingReview(true);
     try {
-      await addDoc(collection(db, 'products', selectedItem.productId || selectedItem.id, 'reviews'), {
+      const prodId = String(selectedItem.productId || selectedItem.id);
+      await setDoc(doc(db, 'products', prodId, 'reviews', currentUser.uid), {
         userId: currentUser.uid,
         userName: currentUser.displayName || 'Anonymous User',
         userImage: currentUser.photoURL || null,
         rating: reviewRating,
         comment: reviewText.trim(),
-        createdAt: new Date().toISOString()
+        createdAt: serverTimestamp()
       });
       setReviewSubmitted(true);
+      setAlreadyReviewed(true);
     } catch (error) {
       console.error("Error submitting review:", error);
       alert("Failed to submit review.");
@@ -336,19 +356,40 @@ const MyOrders = () => {
           <div className="bg-[#FAF8F5] p-4 md:p-8 rounded-lg md:rounded-xl shadow-sm border border-charcoal/5 mb-6 md:mb-8 w-full min-w-0">
             <h3 className="font-serif text-lg md:text-xl text-charcoal mb-4 md:mb-6">Write a Review</h3>
             
-            {reviewSubmitted ? (
+            {selectedItem.orderStatus !== 'Delivered Successfully' ? (
               <div className="text-center py-4 md:py-6">
+                <p className="text-charcoal/60 text-[11px] md:text-sm">
+                  Reviews become available once your item has been successfully delivered.
+                </p>
+              </div>
+            ) : checkingReview ? (
+              <div className="py-6 flex justify-center items-center">
+                <Loader2 className="w-6 h-6 animate-spin text-[#C4A47C]" />
+              </div>
+            ) : (alreadyReviewed || reviewSubmitted) ? (
+              <div className="text-center py-4 md:py-6 animate-fade-in">
                 <div className="w-10 h-10 md:w-12 md:h-12 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-2 md:mb-3">
                   <CheckCircle2 size={20} className="md:w-[24px] md:h-[24px] text-green-600" />
                 </div>
-                <p className="font-medium text-[12px] md:text-base text-charcoal">Thank you for your review!</p>
+                <p className="font-medium text-[12px] md:text-base text-charcoal">You've already reviewed this product</p>
               </div>
             ) : (
-              <div className="flex flex-col gap-4 md:gap-6">
+              <div className="flex flex-col gap-4 md:gap-6 animate-fade-in">
                 <div className="flex items-center gap-2 md:gap-3 mb-1 md:mb-2">
-                  <img src={currentUser?.photoURL || ''} alt="User" className="w-8 h-8 md:w-10 md:h-10 rounded-full border border-charcoal/10" referrerPolicy="no-referrer" />
+                  {currentUser?.photoURL ? (
+                    <img 
+                      src={currentUser.photoURL} 
+                      alt="User" 
+                      className="w-8 h-8 md:w-10 md:h-10 rounded-full border border-charcoal/10" 
+                      referrerPolicy="no-referrer" 
+                    />
+                  ) : (
+                    <div className="w-8 h-8 md:w-10 md:h-10 rounded-full bg-charcoal/5 flex items-center justify-center text-charcoal/40 border border-charcoal/10">
+                      <UserCircle size={20} className="md:w-[24px] md:h-[24px]" />
+                    </div>
+                  )}
                   <div>
-                    <p className="text-[11px] md:text-sm font-medium text-charcoal">{currentUser?.displayName}</p>
+                    <p className="text-[11px] md:text-sm font-medium text-charcoal">{currentUser?.displayName || 'Anonymous User'}</p>
                     <p className="text-[9px] md:text-xs text-charcoal/50">Posting publicly</p>
                   </div>
                 </div>
