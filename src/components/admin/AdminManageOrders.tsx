@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
-import { collection, query, orderBy, getDocs, doc, getDoc, updateDoc, serverTimestamp, arrayUnion } from 'firebase/firestore';
+import { useState, useEffect } from 'react';
+import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, updateDoc, serverTimestamp, arrayUnion } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
-import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search } from 'lucide-react';
+import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search, AlertCircle } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parsePrice, formatPrice } from '../../utils/price';
@@ -18,33 +18,26 @@ const AdminManageOrders = () => {
   const [statusFilter, setStatusFilter] = useState<string>('Paid only');
   const [searchQuery, setSearchQuery] = useState('');
   const [successPopup, setSuccessPopup] = useState<string | null>(null);
-  const ordersFetched = useRef(false);
-
   useEffect(() => {
-    if (ordersFetched.current) return;
-    ordersFetched.current = true;
-    const fetchOrders = async () => {
-      setFetchingProducts(true);
-      setGlobalError(null);
-      try {
-        const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'));
-        const snap = await getDocs(q);
-        const loaded = snap.docs
-          .map(doc => ({ id: doc.id, ...doc.data() }))
-          .filter(() => 
-             
-             
-            true
-          );
-        setAdminOrders(loaded);
-      } catch (error) {
-        console.error("Error fetching orders:", error);
-        setGlobalError("Failed to fetch orders from database.");
-      } finally {
-        setFetchingProducts(false);
-      }
-    };
-    fetchOrders();
+    setFetchingProducts(true);
+    setGlobalError(null);
+    const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(200));
+    const unsubscribe = onSnapshot(q, (snap) => {
+      const loaded = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      setAdminOrders(loaded);
+      setFetchingProducts(false);
+      setSelectedAdminOrder((prev: any) => {
+        if (!prev) return null;
+        const updated = loaded.find((o: any) => o.id === prev.id);
+        return updated || prev;
+      });
+    }, (error) => {
+      console.error("Error subscribing to orders:", error);
+      setGlobalError("Failed to fetch orders from database.");
+      setFetchingProducts(false);
+    });
+
+    return () => unsubscribe();
   }, []);
 
   const handleDownloadInvoice = async (order: any) => {
@@ -320,6 +313,15 @@ const AdminManageOrders = () => {
     }
   };
 
+  const needsAttention = (order: any): boolean => {
+    return Boolean(
+      order.paymentMismatch ||
+      order.verificationError ||
+      (Array.isArray(order.extraPayments) && order.extraPayments.length > 0) ||
+      order.stockIssue
+    );
+  };
+
   const getAdminStatusBadge = (order: any) => {
     const isPaid = Boolean(order.transactionId);
     const status = order.status || '';
@@ -337,6 +339,11 @@ const AdminManageOrders = () => {
 
     return (
       <div className="flex flex-wrap items-center gap-1.5 justify-end">
+        {needsAttention(order) && (
+          <span className="bg-red-100 text-red-700 border border-red-300 px-2 py-0.5 rounded text-[10px] font-bold">
+            Needs attention
+          </span>
+        )}
         {!isPaid && (
           <span className="bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded text-[10px] font-bold">
             UNPAID
@@ -363,6 +370,8 @@ const AdminManageOrders = () => {
     let matchesStatus = true;
     if (statusFilter === 'Paid only') {
       matchesStatus = Boolean(order.transactionId);
+    } else if (statusFilter === 'Needs attention') {
+      matchesStatus = needsAttention(order);
     } else if (statusFilter !== 'All Orders') {
       matchesStatus = order.status === statusFilter;
     }
@@ -401,14 +410,16 @@ const AdminManageOrders = () => {
                 <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
                   {[
                     "Paid only",
+                    "Needs attention",
                     "All Orders",
+                    "Pending Payment",
+                    "Payment Cancelled",
+                    "Payment Failed",
+                    "Payment Timeout",
                     "Order Confirmed",
                     "Shipping",
                     "Ready to Deliver",
                     "Delivered Successfully",
-                    "Pending Payment",
-                    "Payment Failed",
-                    "Payment Cancelled",
                     "Cancelled"
                   ].map(status => (
                     <div 
@@ -487,6 +498,57 @@ const AdminManageOrders = () => {
               </button>
             </div>
           </div>
+
+          {needsAttention(selectedAdminOrder) && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 md:p-5 text-red-900 space-y-3">
+              <div className="flex items-center gap-2 font-bold text-red-800 text-sm md:text-base">
+                <AlertCircle size={20} className="text-red-600 flex-shrink-0" />
+                <span>Action Required: Order Needs Attention</span>
+              </div>
+
+              {selectedAdminOrder.paymentMismatch && (
+                <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-1">
+                  <p className="font-semibold text-red-800">Payment Amount Mismatch:</p>
+                  <p>
+                    Paid: <span className="font-bold">₹{((selectedAdminOrder.paymentMismatch.paidPaise || 0) / 100).toLocaleString('en-IN')}</span> (Expected: <span className="font-bold">₹{((selectedAdminOrder.paymentMismatch.expectedPaise || 0) / 100).toLocaleString('en-IN')}</span>)
+                  </p>
+                  {selectedAdminOrder.paymentMismatch.paymentId && (
+                    <p className="text-xs text-charcoal/70">Payment ID: <span className="font-mono">{selectedAdminOrder.paymentMismatch.paymentId}</span></p>
+                  )}
+                </div>
+              )}
+
+              {selectedAdminOrder.verificationError && (
+                <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-1">
+                  <p className="font-semibold text-red-800">Verification Failure Reason:</p>
+                  <p className="text-red-700 font-mono text-xs">{selectedAdminOrder.verificationError}</p>
+                </div>
+              )}
+
+              {Array.isArray(selectedAdminOrder.extraPayments) && selectedAdminOrder.extraPayments.length > 0 && (
+                <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-2">
+                  <p className="font-semibold text-red-800">Extra Duplicate Payments Received:</p>
+                  <div className="space-y-1">
+                    {selectedAdminOrder.extraPayments.map((pId: string, idx: number) => (
+                      <div key={idx} className="flex items-center justify-between bg-red-50 px-3 py-1.5 rounded border border-red-200 text-xs">
+                        <span className="font-mono font-medium">{pId}</span>
+                        <span className="bg-red-600 text-white px-2 py-0.5 rounded text-[10px] font-bold">
+                          Refund in Razorpay
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedAdminOrder.stockIssue && (
+                <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-1">
+                  <p className="font-semibold text-red-800">Stock Depletion Issue:</p>
+                  <p className="text-red-700">Inventory was depleted before or during order confirmation. One or more items require manual stock check or fulfillment.</p>
+                </div>
+              )}
+            </div>
+          )}
           
           <div className="bg-white border border-charcoal/10 rounded-xl shadow-sm overflow-hidden">
             <div className="bg-[#FAF8F5] px-4 md:px-6 py-4 border-b border-charcoal/5 flex flex-wrap gap-4 items-center justify-between min-w-0">
@@ -714,11 +776,6 @@ const AdminManageOrders = () => {
                   <p className="font-semibold text-charcoal text-[12px] md:text-sm md:mb-2">₹{formatPrice(order.totalAmount)}</p>
                   <div className="text-right min-w-0">
                     <div className="flex flex-col items-end gap-1 text-[10px] md:text-xs font-medium">
-                      {order.stockIssue && (
-                        <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded text-[10px] font-semibold border border-red-200">
-                          Stock Issue
-                        </span>
-                      )}
                       {getAdminStatusBadge(order)}
                     </div>
                     <p className="text-[10px] text-charcoal/50 mt-1 block">
