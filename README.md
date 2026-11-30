@@ -43,16 +43,16 @@ Configure these environment variables in your local `.env` file (for local devel
 
 ### Client-Side Variables (`VITE_*`)
 These variables are bundled with the frontend:
-| Variable Name | Description |
-| :--- | :--- |
-| `VITE_FIREBASE_API_KEY` | Firebase Web API Key |
-| `VITE_FIREBASE_AUTH_DOMAIN` | Firebase Authentication Domain |
-| `VITE_FIREBASE_PROJECT_ID` | Firebase Project ID |
-| `VITE_FIREBASE_STORAGE_BUCKET` | Firebase Storage Bucket URL |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Firebase Cloud Messaging Sender ID |
-| `VITE_FIREBASE_APP_ID` | Firebase Application ID |
-| `VITE_FIREBASE_MEASUREMENT_ID` | Firebase Analytics Measurement ID |
-| `VITE_RAZORPAY_KEY_ID` | Razorpay Key ID used by the client-side checkout modal |
+| Variable Name | Status | Description |
+| :--- | :--- | :--- |
+| `VITE_FIREBASE_API_KEY` | Optional / Default | Firebase Web API Key |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Optional / Default | Firebase Authentication Domain |
+| `VITE_FIREBASE_PROJECT_ID` | Optional / Default | Firebase Project ID |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Optional / Default | Firebase Storage Bucket URL |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Optional / Default | Firebase Cloud Messaging Sender ID |
+| `VITE_FIREBASE_APP_ID` | Optional / Default | Firebase Application ID |
+| `VITE_FIREBASE_MEASUREMENT_ID` | Optional / Default | Firebase Analytics Measurement ID |
+| `VITE_RAZORPAY_KEY_ID` | **Required** | Razorpay Key ID used by the client-side checkout modal (hardcoded fallback has been removed for security) |
 
 ### Server-Side Variables (Confidential - Serverless Functions Only)
 Never expose these variables to the client:

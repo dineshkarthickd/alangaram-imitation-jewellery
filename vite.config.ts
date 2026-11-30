@@ -1,6 +1,8 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -52,15 +54,11 @@ export default defineConfig(({ mode }) => {
                 res.end(JSON.stringify(obj));
                 return vercelRes;
               };
-              vercelRes.setHeader = function (name: string, value: any) {
-                res.setHeader(name, value);
-                return vercelRes;
-              };
 
               // 3. await import the matching ./api/<name>.js and call default export
               try {
-                const modulePath = `./api/${endpointName}.js`;
-                const mod = await import(modulePath);
+                const fileUrl = pathToFileURL(path.resolve(process.cwd(), 'api', `${endpointName}.js`)).href + `?t=${Date.now()}`;
+                const mod = await import(fileUrl);
                 const handler = mod.default;
                 if (typeof handler === 'function') {
                   await handler(req, vercelRes);

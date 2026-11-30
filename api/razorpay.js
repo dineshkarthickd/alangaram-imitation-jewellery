@@ -8,15 +8,15 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
 
-  if (!adminDb) {
-    return res.status(500).json({ error: 'Database unavailable' });
-  }
-
   let decoded;
   try {
     decoded = await requireUser(req);
   } catch (err) {
     return res.status(err.status || 401).json({ error: err.message });
+  }
+
+  if (!adminDb) {
+    return res.status(500).json({ error: 'Database unavailable' });
   }
 
   const { firebase_order_id } = req.body || {};
