@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { collection, addDoc, doc, updateDoc, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../../config/firebase';
+import { useAuth } from '../../context/AuthContext';
 import { Upload, Plus, Loader2, CheckCircle2, AlertCircle, ChevronDown } from 'lucide-react';
 
 interface AdminAddProductProps {
@@ -10,6 +11,7 @@ interface AdminAddProductProps {
 }
 
 const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEditingProduct, onCancelEdit }) => {
+  const { currentUser } = useAuth();
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -70,11 +72,41 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
   const uploadToCloudinary = async (file: File) => {
+    const token = currentUser ? await currentUser.getIdToken() : '';
+    const signRes = await fetch('/api/cloudinary-sign', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      }
+    });
+
+    if (!signRes.ok) {
+      const errData = await signRes.json().catch(() => ({}));
+      throw new Error(errData.error || "Failed to obtain Cloudinary upload signature");
+    }
+
+    const { timestamp, signature, apiKey, cloudName, folder } = await signRes.json();
+
     const imageFormData = new FormData();
     imageFormData.append('file', file);
-    imageFormData.append('upload_preset', 'ml_default'); 
-    const res = await fetch('https://api.cloudinary.com/v1_1/qabziz86/image/upload', { method: 'POST', body: imageFormData });
-    if (!res.ok) throw new Error("Cloudinary upload failed");
+    imageFormData.append('api_key', apiKey);
+    imageFormData.append('timestamp', String(timestamp));
+    imageFormData.append('signature', signature);
+    if (folder) {
+      imageFormData.append('folder', folder);
+    }
+
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+      method: 'POST',
+      body: imageFormData
+    });
+
+    if (!res.ok) {
+      const uploadErr = await res.json().catch(() => ({}));
+      throw new Error(uploadErr.error?.message || "Cloudinary upload failed");
+    }
+
     const data = await res.json();
     return data.secure_url.replace('/upload/', '/upload/f_auto,q_auto,w_1000/');
   };
