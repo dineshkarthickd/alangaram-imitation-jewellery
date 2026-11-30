@@ -12,6 +12,7 @@ export interface CartItem {
   image: string;
   quantity: number;
   size?: string;
+  stock?: number;
 }
 
 interface CartContextType {
@@ -28,13 +29,28 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, loading } = useAuth();
   const [isCloudSynced, setIsCloudSynced] = useState(false);
 
   const [cartItems, setCartItems] = useState<CartItem[]>(() => {
-    const saved = localStorage.getItem('alangaram_cart');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('alangaram_cart');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
+
+  // Clear state and localStorage on user sign-out
+  useEffect(() => {
+    if (!loading && !currentUser) {
+      setIsCloudSynced(false);
+      setCartItems([]);
+      try {
+        localStorage.removeItem('alangaram_cart');
+      } catch {}
+    }
+  }, [currentUser, loading]);
 
   // 1. Initial Sync when user logs in
   useEffect(() => {
@@ -45,9 +61,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const snap = await getDoc(userRef);
           const cloudData = snap.exists() ? snap.data().cart || [] : [];
           
-          // Merge local and cloud data, preferring unique items by ID. 
-          // If both have it, keep local quantity or sum? Just keep local.
-          const localData = JSON.parse(localStorage.getItem('alangaram_cart') || '[]');
+          let localData: CartItem[] = [];
+          try {
+            localData = JSON.parse(localStorage.getItem('alangaram_cart') || '[]');
+          } catch {
+            localData = [];
+          }
           const merged = [...cloudData];
           
           localData.forEach((localItem: CartItem) => {
@@ -55,8 +74,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (!existing) {
               merged.push(localItem);
             } else {
-              // Optionally merge quantities, but let's just use local overrides
               existing.quantity = Math.max(existing.quantity, localItem.quantity);
+              if (localItem.stock != null) existing.stock = localItem.stock;
             }
           });
 
@@ -111,7 +130,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCartItems(prev => {
       const existing = prev.find(item => item.id === product.id);
       if (existing) {
-        return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
+        const newQty = existing.quantity + 1;
+        if (existing.stock != null && newQty > existing.stock) {
+          return prev;
+        }
+        return prev.map(item => item.id === product.id ? { ...item, quantity: newQty } : item);
       }
       return [...prev, { ...product, quantity: 1 }];
     });
@@ -123,7 +146,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateQuantity = (id: string | number, quantity: number) => {
     if (quantity < 1) return;
-    setCartItems(prev => prev.map(item => item.id === id ? { ...item, quantity } : item));
+    setCartItems(prev => prev.map(item => {
+      if (item.id === id) {
+        const finalQty = item.stock != null ? Math.min(quantity, item.stock) : quantity;
+        return { ...item, quantity: finalQty };
+      }
+      return item;
+    }));
   };
 
   const updateItemPrice = (id: string | number, price: string) => {

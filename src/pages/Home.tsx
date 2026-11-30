@@ -229,7 +229,7 @@ const Home = () => {
           <div className="w-full md:w-1/2 mt-4 md:mt-0 text-center md:text-left">
             <h2 className="text-2xl md:text-4xl font-serif text-charcoal mb-3 md:mb-6">Stories behind the shine</h2>
             <p className="text-[13px] md:text-base text-charcoal/70 leading-relaxed font-light mb-6 md:mb-8">
-              Craftsmanship from raw materials and matters the professional of all entity and crowning his quality to and animate thresher to smooth our own craftsmanship.
+              Every piece is handpicked for its craftsmanship, finish and comfort, so you can wear temple and bridal designs with confidence.
             </p>
           </div>
         </div>

@@ -47,10 +47,10 @@ const ProductDetail = () => {
           const relSnap = await getDocs(qRel);
           setRelatedProducts(relSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.id !== data.id).slice(0, 4));
             
-          // Fetch reviews
+          // Fetch reviews (excluding hidden reviews)
           const qRev = query(collection(db, 'products', id!, 'reviews'), orderBy('createdAt', 'desc'));
           const revSnap = await getDocs(qRev);
-          setReviews(revSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+          setReviews(revSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter((r: any) => !r.isHidden));
         } else {
           setProduct(null);
         }
@@ -69,7 +69,7 @@ const ProductDetail = () => {
     try {
       const qRev = query(collection(db, 'products', id!, 'reviews'), orderBy('createdAt', 'desc'));
       const revSnap = await getDocs(qRev);
-      setReviews(revSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setReviews(revSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter((r: any) => !r.isHidden));
     } catch (error) {
       console.error("Error refreshing reviews:", error);
     }

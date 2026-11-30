@@ -75,7 +75,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
 
   const displayedProducts = productsList.filter(p => {
     let matchesStock = true;
-    if (stockFilter === 'out') matchesStock = p.stock === 0;
+    if (stockFilter === 'out') matchesStock = Number(p.stock) <= 0;
     if (stockFilter === 'low') matchesStock = p.stock > 0 && p.stock < 3;
     if (stockFilter === 'active') matchesStock = p.stock >= 3;
     

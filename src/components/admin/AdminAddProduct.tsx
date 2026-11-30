@@ -120,8 +120,19 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
     if (!editingProduct && !mainImage) errors.mainImage = "Product Image is required";
     if (!formData.productId) errors.productId = "Product ID is required";
     if (!formData.name) errors.name = "Product Name is required";
-    if (!formData.price) errors.price = "Base Price is required";
-    if (formData.hasOffer && !formData.offerPercentage) errors.offerPercentage = "Discount Percentage is required";
+    
+    const numPrice = Number(formData.price);
+    if (!formData.price || isNaN(numPrice) || numPrice <= 0) {
+      errors.price = "Base Price must be greater than 0";
+    }
+
+    if (formData.hasOffer) {
+      const numOffer = Number(formData.offerPercentage);
+      if (!formData.offerPercentage || isNaN(numOffer) || numOffer < 1 || numOffer > 90) {
+        errors.offerPercentage = "Discount percentage must be between 1 and 90";
+      }
+    }
+
     if (!formData.stock) errors.stock = "Initial Stock is required";
     if (!formData.category) errors.category = "Category is required";
     if (formData.subcategories.includes('Bangle') && formData.sizes.length === 0) {

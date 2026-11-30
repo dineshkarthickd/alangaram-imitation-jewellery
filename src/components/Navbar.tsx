@@ -8,6 +8,7 @@ import { useWishlist } from '../context/WishlistContext';
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
   const { cartCount } = useCart();
   const { wishlistCount } = useWishlist();
   const { currentUser, signInWithGoogle, signOut, isAdmin } = useAuth();
@@ -125,10 +126,22 @@ const Navbar = () => {
                   Admin Dashboard
                 </Link>
               )}
-              <div className="relative group flex items-center justify-center">
+              <div 
+                className="relative flex items-center justify-center"
+                tabIndex={0}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setIsUserDropdownOpen(false);
+                  }
+                }}
+              >
                 {currentUser ? (
                   <>
-                    <button onClick={handleLogout} className="block hover:opacity-70 transition-opacity flex-shrink-0">
+                    <button 
+                      onClick={() => setIsUserDropdownOpen(prev => !prev)} 
+                      className="block hover:opacity-70 transition-opacity flex-shrink-0"
+                      aria-label="User menu"
+                    >
                       {currentUser.photoURL ? (
                         <img src={currentUser.photoURL} alt="Profile" referrerPolicy="no-referrer" className="w-[18px] h-[18px] md:w-[22px] md:h-[22px] min-w-[18px] md:min-w-[22px] rounded-full object-cover border border-charcoal/20 flex-shrink-0" />
                       ) : (
@@ -137,17 +150,35 @@ const Navbar = () => {
                         </div>
                       )}
                     </button>
-                    {/* Hover Dropdown (Desktop Only) */}
-                    <div className="absolute top-full right-1/2 translate-x-1/2 pt-4 opacity-0 invisible md:group-hover:opacity-100 md:group-hover:visible transition-all duration-300 z-50">
-                      <div className="hidden md:flex flex-col bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 rounded-sm overflow-hidden">
-                        <Link to="/my-orders" className="px-5 py-2.5 text-sm text-charcoal/80 hover:text-charcoal hover:bg-cream transition-colors whitespace-nowrap border-b border-charcoal/5">
-                          My Orders
-                        </Link>
-                        <button onClick={handleLogout} className="px-5 py-2.5 text-sm text-charcoal/80 hover:text-charcoal hover:bg-cream transition-colors whitespace-nowrap text-left">
-                          Logout
-                        </button>
+                    {isUserDropdownOpen && (
+                      <div className="absolute top-full right-0 mt-3 pt-1 z-50 animate-fade-in">
+                        <div className="flex flex-col bg-white/95 backdrop-blur-md shadow-lg border border-gold-light/30 rounded-lg overflow-hidden min-w-[140px]">
+                          <Link 
+                            to="/my-orders" 
+                            onClick={() => setIsUserDropdownOpen(false)}
+                            className="px-4 py-2.5 text-xs md:text-sm text-charcoal/80 hover:text-charcoal hover:bg-cream transition-colors whitespace-nowrap border-b border-charcoal/5"
+                          >
+                            My Orders
+                          </Link>
+                          <Link 
+                            to="/wishlist" 
+                            onClick={() => setIsUserDropdownOpen(false)}
+                            className="px-4 py-2.5 text-xs md:text-sm text-charcoal/80 hover:text-charcoal hover:bg-cream transition-colors whitespace-nowrap border-b border-charcoal/5"
+                          >
+                            Wishlist
+                          </Link>
+                          <button 
+                            onClick={() => {
+                              setIsUserDropdownOpen(false);
+                              handleLogout();
+                            }} 
+                            className="px-4 py-2.5 text-xs md:text-sm text-charcoal/80 hover:text-charcoal hover:bg-cream transition-colors whitespace-nowrap text-left"
+                          >
+                            Logout
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </>
                 ) : (
                   <>

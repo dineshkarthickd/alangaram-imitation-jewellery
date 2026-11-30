@@ -140,12 +140,17 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
             <div className="space-y-6">
               <div className="flex items-center gap-3 md:gap-4 mb-6 md:mb-8">
                 <div className="flex items-center">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <Star 
-                      key={star} size={16} 
-                      className={`md:w-[20px] md:h-[20px] fill-current text-[#C4A47C]`} 
-                    />
-                  ))}
+                  {(() => {
+                    const avgRating = reviews.length > 0 
+                      ? Math.round(reviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / reviews.length) 
+                      : 5;
+                    return [1, 2, 3, 4, 5].map((star) => (
+                      <Star 
+                        key={star} size={16} 
+                        className={`md:w-[20px] md:h-[20px] ${star <= avgRating ? 'fill-current text-[#C4A47C]' : 'text-charcoal/20'}`} 
+                      />
+                    ));
+                  })()}
                 </div>
                 <p className="text-charcoal/70 text-[11px] md:text-sm font-medium">{reviews.length} Customer {reviews.length === 1 ? 'Review' : 'Reviews'}</p>
               </div>

@@ -21,6 +21,7 @@ import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
 import Refunds from './pages/Refunds';
 import Shipping from './pages/Shipping';
+import NotFound from './pages/NotFound';
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -104,6 +105,7 @@ function App() {
                       <Route path="/privacy" element={<Privacy />} />
                       <Route path="/refunds" element={<Refunds />} />
                       <Route path="/shipping" element={<Shipping />} />
+                      <Route path="*" element={<NotFound />} />
                     </Routes>
                   </PageTransition>
                 </main>
