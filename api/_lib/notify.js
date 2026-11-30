@@ -57,7 +57,7 @@ export async function sendOrderEmail(order) {
         <h3 style="margin-top: 0; color: #333;">Order Details</h3>
         <p style="margin: 5px 0;"><strong>Order ID:</strong> ${safeOrderId}</p>
         <p style="margin: 5px 0;"><strong>Total Amount:</strong> ₹${order.totalAmount}</p>
-        <p style="margin: 5px 0;"><strong>Estimated Delivery:</strong> 10 - 15 Business Days</p>
+        <p style="margin: 5px 0;"><strong>Estimated Delivery:</strong> 7 - 10 Days</p>
         <p style="margin: 5px 0;"><strong>Shipping Address:</strong><br>${safeShippingAddress}</p>
       </div>
       
@@ -174,4 +174,74 @@ ${itemsList}
   }
 
   return data;
+}
+
+export async function sendTelegramIssueAlert(order, reason, detail) {
+  if (!order) return;
+
+  let botToken = process.env.TELEGRAM_BOT_TOKEN;
+  let chatId = process.env.TELEGRAM_CHAT_ID;
+
+  if (adminDb) {
+    try {
+      const telegramSnap = await adminDb.collection('settings').doc('telegram').get();
+      if (telegramSnap.exists) {
+        const data = telegramSnap.data();
+        if (data?.botToken && data.botToken.trim()) botToken = data.botToken.trim();
+        if (data?.chatId && data.chatId.trim()) chatId = data.chatId.trim();
+      }
+    } catch (dbErr) {
+      console.warn("Could not read dynamic telegram settings for issue alert:", dbErr.message);
+    }
+  }
+
+  if (!botToken || !chatId) {
+    console.warn("sendTelegramIssueAlert: Missing Telegram credentials");
+    return;
+  }
+
+  const items = Array.isArray(order.items) ? order.items : [];
+  const itemsList = items.map(item => {
+    const safeName = escapeTelegramHtml(item.name || 'Item');
+    const safeSize = item.size ? ` (Size: ${escapeTelegramHtml(item.size)})` : '';
+    const safeQty = Number(item.quantity) || 1;
+    return `• ${safeName}${safeSize} (x${safeQty})`;
+  }).join('\n');
+
+  const cInfo = order.customerInfo || {};
+  const rawPhone = cInfo.phone ? String(cInfo.phone).trim() : '';
+  const phoneMarkup = rawPhone ? `<a href="tel:${escapeTelegramHtml(rawPhone)}">${escapeTelegramHtml(rawPhone)}</a>` : 'N/A';
+
+  const message = `⚠️ <b>PAYMENT NOT COMPLETED</b>
+
+<b>Order ID:</b> ${escapeTelegramHtml(order.orderId || order.id || 'N/A')}
+<b>Reason:</b> ${escapeTelegramHtml(reason || 'N/A')}
+<b>Detail:</b> ${escapeTelegramHtml(detail || 'N/A')}
+<b>Customer:</b> ${escapeTelegramHtml(cInfo.name || 'N/A')}
+<b>Phone:</b> ${phoneMarkup}
+<b>Email:</b> ${escapeTelegramHtml(cInfo.email || 'N/A')}
+<b>Amount:</b> ₹${order.totalAmount || 0}
+
+<b>Items:</b>
+${itemsList || 'None'}`;
+
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: message,
+        parse_mode: 'HTML'
+      })
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      console.error("Telegram Issue Alert Error:", data);
+    }
+    return data;
+  } catch (err) {
+    console.error("Failed to send Telegram issue alert:", err);
+  }
 }

@@ -31,6 +31,7 @@ export default defineConfig(({ mode }) => {
             });
 
             req.on('end', async () => {
+              (req as any).rawBody = bodyData;
               if (bodyData) {
                 try {
                   (req as any).body = JSON.parse(bodyData);
