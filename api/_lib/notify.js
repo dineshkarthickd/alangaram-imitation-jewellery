@@ -202,25 +202,27 @@ export async function sendTelegramIssueAlert(order, reason, detail) {
 
   const items = Array.isArray(order.items) ? order.items : [];
   const itemsList = items.map(item => {
-    const safeName = escapeTelegramHtml(item.name || 'Item');
-    const safeSize = item.size ? ` (Size: ${escapeTelegramHtml(item.size)})` : '';
-    const safeQty = Number(item.quantity) || 1;
+    const safeName = escapeTelegramHtml(String(item.name || 'Item'));
+    const safeSize = item.size ? ` (Size: ${escapeTelegramHtml(String(item.size))})` : '';
+    const safeQty = escapeTelegramHtml(String(item.quantity || 1));
     return `• ${safeName}${safeSize} (x${safeQty})`;
   }).join('\n');
 
   const cInfo = order.customerInfo || {};
   const rawPhone = cInfo.phone ? String(cInfo.phone).trim() : '';
-  const phoneMarkup = rawPhone ? `<a href="tel:${escapeTelegramHtml(rawPhone)}">${escapeTelegramHtml(rawPhone)}</a>` : 'N/A';
+  const cleanTel = rawPhone.replace(/[^\d+]/g, '');
+  const phoneMarkup = cleanTel ? `<a href="tel:${cleanTel}">${escapeTelegramHtml(rawPhone)}</a>` : 'N/A';
+  const totalAmount = Number(order.totalAmount) || 0;
 
   const message = `⚠️ <b>PAYMENT NOT COMPLETED</b>
 
-<b>Order ID:</b> ${escapeTelegramHtml(order.orderId || order.id || 'N/A')}
-<b>Reason:</b> ${escapeTelegramHtml(reason || 'N/A')}
-<b>Detail:</b> ${escapeTelegramHtml(detail || 'N/A')}
-<b>Customer:</b> ${escapeTelegramHtml(cInfo.name || 'N/A')}
+<b>Order ID:</b> ${escapeTelegramHtml(String(order.orderId || order.id || 'N/A'))}
+<b>Reason:</b> ${escapeTelegramHtml(String(reason || 'N/A'))}
+<b>Detail:</b> ${escapeTelegramHtml(String(detail || 'N/A'))}
+<b>Customer:</b> ${escapeTelegramHtml(String(cInfo.name || 'N/A'))}
 <b>Phone:</b> ${phoneMarkup}
-<b>Email:</b> ${escapeTelegramHtml(cInfo.email || 'N/A')}
-<b>Amount:</b> ₹${order.totalAmount || 0}
+<b>Email:</b> ${escapeTelegramHtml(String(cInfo.email || 'N/A'))}
+<b>Amount:</b> ₹${totalAmount}
 
 <b>Items:</b>
 ${itemsList || 'None'}`;
