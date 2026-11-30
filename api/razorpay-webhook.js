@@ -7,17 +7,25 @@ async function getRawBody(req) {
   if (req.rawBody) {
     return Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(req.rawBody, 'utf-8');
   }
+
+  const chunks = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf-8') : chunk);
+  }
+  const streamBuf = Buffer.concat(chunks);
+
+  if (streamBuf.length > 0) {
+    return streamBuf;
+  }
+
   if (Buffer.isBuffer(req.body)) {
     return req.body;
   }
   if (typeof req.body === 'string') {
     return Buffer.from(req.body, 'utf-8');
   }
-  const chunks = [];
-  for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
-  }
-  return Buffer.concat(chunks);
+
+  return streamBuf;
 }
 
 export default async function handler(req, res) {
