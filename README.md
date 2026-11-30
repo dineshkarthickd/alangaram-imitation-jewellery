@@ -61,6 +61,7 @@ Never expose these variables to the client:
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Service account JSON string with administrative privileges for Firebase Admin SDK |
 | `RAZORPAY_KEY_ID` | Razorpay Key ID for backend API calls |
 | `RAZORPAY_KEY_SECRET` | Razorpay Key Secret for order creation & HMAC-SHA256 signature verification |
+| `RAZORPAY_WEBHOOK_SECRET` | **Required** Razorpay Webhook secret for HMAC-SHA256 signature validation in `/api/razorpay-webhook` |
 | `EMAIL_USER` | Gmail address used by Nodemailer to dispatch customer receipts |
 | `EMAIL_PASS` | Gmail App Password for Nodemailer authentication |
 | `TELEGRAM_BOT_TOKEN` | Telegram Bot Token from @BotFather (fallback if not configured in Firestore `settings/telegram`) |
@@ -68,6 +69,28 @@ Never expose these variables to the client:
 | `CLOUDINARY_CLOUD_NAME` | Cloudinary Cloud Name for signed image uploads |
 | `CLOUDINARY_API_KEY` | Cloudinary API Key for signed image uploads |
 | `CLOUDINARY_API_SECRET` | Cloudinary API Secret used in `/api/cloudinary-sign` to generate SHA-1 upload signatures |
+
+---
+
+## Razorpay Webhook Configuration (Store Owner Setup)
+
+To ensure orders are confirmed reliably even if the customer's phone sleeps, network disconnects, or browser closes immediately after UPI payment:
+
+1. Log in to the **[Razorpay Dashboard](https://dashboard.razorpay.com/)**.
+2. Navigate to **Account & Settings** > **Webhooks** (under Website & App Settings).
+3. Click **Add New Webhook**.
+4. Configure the webhook:
+   - **Webhook URL:** `https://alangaramimitationjewellery.vercel.app/api/razorpay-webhook`
+   - **Secret:** Generate or enter a secure random secret string.
+   - **Active Events:**
+     - `payment.captured`
+     - `order.paid`
+     - `payment.failed`
+5. Click **Create Webhook**.
+6. Open your **Vercel Project Dashboard** > **Settings** > **Environment Variables**:
+   - Add variable `RAZORPAY_WEBHOOK_SECRET` with the exact secret from step 4.
+7. Return to Razorpay Dashboard > **Settings** > **Payment Capture Settings**:
+   - Set capture setting to **"Authorisation post 12 mins"** (or auto-capture) to ensure payments are captured automatically.
 
 ---
 
@@ -98,13 +121,19 @@ Orders progress through the following states:
 Delivered Successfully
 ```
 
-1. **`Pending Payment`**: Order record is initialized in Firestore by the authenticated user with status `'Pending Payment'`. The client calls `/api/razorpay`, where the server verifies stock, computes line item prices and shipping costs, creates the Razorpay order session, and updates the Firestore document with `razorpayOrderId`, `totalAmount`, `shippingCost`, and `amountVerifiedAt`.
-2. **`Payment Failed` / `Payment Timeout`**: If payment fails or times out in the browser, the client updates the order status to `'Payment Failed'` or `'Payment Timeout'` (permitted by security rules).
-3. **`Order Confirmed`**: Status is updated **strictly on the backend** inside `/api/verify-payment` after validating the Razorpay payment signature and checking captured payment amounts. Within an atomic transaction, product stock is decremented (flagging `stockIssue: true` if stock is insufficient). Upon transaction commitment, customer email receipts and admin Telegram alerts are dispatched.
+1. **`Pending Payment`**: Order record is initialized in Firestore by the authenticated user with status `'Pending Payment'`. The client calls `/api/razorpay`, where the server verifies current product pricing and stock, creates or reuses the Razorpay order session, and updates the Firestore document with `razorpayOrderId`, `razorpayOrderIds`, `totalAmount`, `shippingCost`, and `amountVerifiedAt`.
+2. **`Payment Cancelled` / `Payment Failed`**: When checkout is dismissed or payment fails, events are reported to `/api/order-event`. Direct Firestore write access for users is disallowed in `firestore.rules` (create + read only). Store admins receive real-time Telegram alerts with customer contact info for fast recovery. Orders with `Pending Payment`, `Payment Failed`, `Payment Cancelled`, or `Payment Timeout` can be safely retried.
+3. **`Order Confirmed`**: Status is updated **strictly on the backend** through the shared `confirmOrder` transaction called by either `/api/verify-payment` or `/api/razorpay-webhook`:
+   - Validates payment signature / authenticity.
+   - Verifies the captured amount equals the order `totalAmount`.
+   - Decrements product inventory atomically (marking `stockIssue: true` if an item is out of stock).
+   - Writes `confirmedBy` (`'client-verify'` or `'webhook'`).
+   - Dispatches customer email receipts and store owner Telegram alerts via `Promise.allSettled`.
+   - Replay-safe and idempotent: duplicate notifications or double-decrementing stock are prevented even if client verify and webhook arrive concurrently.
 4. **`Shipping`**: Admin updates status from the admin panel upon dispatch and provides courier tracking details.
 5. **`Ready to Deliver`**: Order is out for delivery.
 6. **`Delivered Successfully`**: Final fulfilled state.
-7. **`Cancelled`**: Order cancelled by store administrator.
+7. **`Cancelled`**: Order cancelled by store administrator (requires confirmation dialog; logs reason and timestamp in `statusHistory`).
 
 ---
 
