@@ -243,14 +243,17 @@ const ProductDetail = () => {
               disabled={!hasStock}
               onClick={() => {
                 if (!hasStock) return;
-                addToCart({
+                const itemData: any = {
                   id: selectedSize ? `${product.id}-${selectedSize}` : product.id,
                   productId: product.id,
                   name: product.name,
                   price: `₹ ${product.finalPrice}`,
-                  image: product.images[0],
-                  size: selectedSize || undefined
-                });
+                  image: product.images[0]
+                };
+                if (selectedSize) {
+                  itemData.size = selectedSize;
+                }
+                addToCart(itemData);
               }} 
               className={`flex-1 btn-luxury btn-luxury-solid py-2.5 md:py-4 flex items-center justify-center gap-2 md:gap-3 text-[10px] md:text-sm min-w-0 ${!hasStock ? 'opacity-50 cursor-not-allowed bg-charcoal/50 border-none hover:bg-charcoal/50 hover:text-white' : ''}`}
             >

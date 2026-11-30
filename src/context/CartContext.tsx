@@ -127,16 +127,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       origin: { x: 1, y: 0.8 }
     });
 
+    const cleanProduct = Object.fromEntries(
+      Object.entries(product).filter(([, v]) => v !== undefined)
+    ) as Omit<CartItem, 'quantity'>;
+
     setCartItems(prev => {
-      const existing = prev.find(item => item.id === product.id);
+      const existing = prev.find(item => item.id === cleanProduct.id);
       if (existing) {
         const newQty = existing.quantity + 1;
         if (existing.stock != null && newQty > existing.stock) {
           return prev;
         }
-        return prev.map(item => item.id === product.id ? { ...item, quantity: newQty } : item);
+        return prev.map(item => item.id === cleanProduct.id ? { ...item, quantity: newQty } : item);
       }
-      return [...prev, { ...product, quantity: 1 }];
+      return [...prev, { ...cleanProduct, quantity: 1 }];
     });
   };
 

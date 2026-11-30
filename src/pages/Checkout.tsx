@@ -259,6 +259,21 @@ const Checkout = () => {
         const randomPart = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
         orderId = `ORD-${timestampPart}-${randomPart}`;
 
+        const orderItems = cartItems.map((item: any) => {
+          const cleanItem: Record<string, any> = {
+            id: item.id,
+            productId: item.productId ?? item.id,
+            name: item.name,
+            price: item.price,
+            image: item.image,
+            quantity: item.quantity
+          };
+          if (typeof item.size === 'string' && item.size.trim() !== '') {
+            cleanItem.size = item.size.trim();
+          }
+          return cleanItem;
+        });
+
         const docRef = await addDoc(collection(db, 'orders'), {
           orderId,
           userId: currentUser.uid,
@@ -267,7 +282,7 @@ const Checkout = () => {
             phone: cleanPhone,
             pincode: cleanPincode
           },
-          items: cartItems,
+          items: orderItems,
           totalAmount: finalAmountWithShipping,
           shippingCost: shippingCost,
           status: 'Pending Payment',
