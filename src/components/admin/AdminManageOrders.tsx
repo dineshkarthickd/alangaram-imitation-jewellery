@@ -18,6 +18,10 @@ const AdminManageOrders = () => {
   const [statusFilter, setStatusFilter] = useState<string>('Paid only');
   const [searchQuery, setSearchQuery] = useState('');
   const [successPopup, setSuccessPopup] = useState<string | null>(null);
+  const [showManualPayForm, setShowManualPayForm] = useState(false);
+  const [manualPaymentId, setManualPaymentId] = useState('');
+  const [manualPayLoading, setManualPayLoading] = useState(false);
+  const [manualPayError, setManualPayError] = useState<string | null>(null);
   useEffect(() => {
     setFetchingProducts(true);
     setGlobalError(null);
@@ -276,40 +280,44 @@ const AdminManageOrders = () => {
     }
   };
 
-  const handleMarkAsPaidManually = async () => {
+  const handleConfirmManualPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!selectedAdminOrder) return;
-    const paymentId = window.prompt("Enter Razorpay Payment ID (must start with 'pay_'):");
-    if (!paymentId) return;
-    const trimmed = paymentId.trim();
+    const trimmed = manualPaymentId.trim();
     if (!trimmed.startsWith('pay_')) {
-      alert("Invalid Payment ID. Razorpay payment IDs must start with 'pay_'");
+      setManualPayError("Payment ID must start with 'pay_'");
       return;
     }
-    if (!window.confirm(`Mark order #${selectedAdminOrder.orderId} as paid manually with Payment ID ${trimmed}?`)) {
-      return;
-    }
+
+    setManualPayLoading(true);
+    setManualPayError(null);
     try {
-      const updateData: any = {
-        transactionId: trimmed,
-        manuallyVerified: true,
-        status: 'Order Confirmed',
-        confirmedBy: 'manual-admin',
-        updatedAt: serverTimestamp(),
-        statusHistory: arrayUnion({
-          status: 'Order Confirmed',
-          at: new Date().toISOString(),
-          by: currentUser?.email || 'admin',
-          note: `Manually verified with payment ID ${trimmed}`
+      const token = await currentUser?.getIdToken();
+      const res = await fetch('/api/admin-confirm-payment', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          firebase_order_id: selectedAdminOrder.id,
+          razorpay_payment_id: trimmed
         })
-      };
-      await updateDoc(doc(db, 'orders', selectedAdminOrder.id), updateData);
-      const updatedOrder = { ...selectedAdminOrder, ...updateData };
-      setAdminOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
-      setSelectedAdminOrder(updatedOrder);
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to mark order as paid');
+      }
+
       setSuccessPopup("Order marked as paid manually!");
+      setShowManualPayForm(false);
+      setManualPaymentId('');
     } catch (err: any) {
       console.error("Failed to mark order as paid manually:", err);
-      setGlobalError(err.message || "Failed to mark order as paid manually");
+      setManualPayError(err.message || "Failed to mark order as paid manually");
+    } finally {
+      setManualPayLoading(false);
     }
   };
 
@@ -472,9 +480,13 @@ const AdminManageOrders = () => {
             </button>
             
             <div className="flex items-center gap-2">
-              {!selectedAdminOrder.transactionId && (
+              {!selectedAdminOrder.transactionId && !showManualPayForm && (
                 <button 
-                  onClick={handleMarkAsPaidManually}
+                  onClick={() => {
+                    setShowManualPayForm(true);
+                    setManualPayError(null);
+                    setManualPaymentId('');
+                  }}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 md:px-4 py-2 rounded font-medium text-[10px] md:text-sm transition-colors shadow-sm"
                 >
                   Mark as Paid Manually
@@ -498,6 +510,46 @@ const AdminManageOrders = () => {
               </button>
             </div>
           </div>
+
+          {showManualPayForm && !selectedAdminOrder.transactionId && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 md:p-5 text-charcoal">
+              <h4 className="font-medium text-emerald-900 text-xs md:text-sm mb-2">Mark as Paid Manually</h4>
+              <form onSubmit={handleConfirmManualPayment} className="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
+                <input
+                  type="text"
+                  required
+                  placeholder="Razorpay Payment ID (e.g. pay_...)"
+                  value={manualPaymentId}
+                  onChange={(e) => setManualPaymentId(e.target.value)}
+                  className="px-3 py-1.5 border border-emerald-300 rounded text-xs md:text-sm focus:outline-none focus:border-emerald-600 flex-1 min-w-[200px]"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={manualPayLoading || !manualPaymentId.trim()}
+                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-1.5 rounded text-xs md:text-sm font-medium transition-colors flex items-center gap-1.5"
+                  >
+                    {manualPayLoading && <Loader2 size={14} className="animate-spin" />}
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowManualPayForm(false);
+                      setManualPayError(null);
+                      setManualPaymentId('');
+                    }}
+                    className="bg-gray-200 hover:bg-gray-300 text-charcoal px-3 py-1.5 rounded text-xs md:text-sm font-medium transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+              {manualPayError && (
+                <p className="text-red-600 text-xs mt-2 font-medium">{manualPayError}</p>
+              )}
+            </div>
+          )}
 
           {needsAttention(selectedAdminOrder) && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-4 md:p-5 text-red-900 space-y-3">
