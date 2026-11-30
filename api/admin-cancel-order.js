@@ -1,0 +1,115 @@
+import { FieldValue } from 'firebase-admin/firestore';
+import { adminDb } from './_lib/firebaseAdmin.js';
+import { requireAdmin } from './_lib/auth.js';
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method Not Allowed' });
+  }
+
+  let adminUser;
+  try {
+    adminUser = await requireAdmin(req);
+  } catch (err) {
+    return res.status(err.status || 401).json({ error: err.message });
+  }
+
+  const { firebase_order_id, reason } = req.body || {};
+
+  if (!firebase_order_id) {
+    return res.status(400).json({ error: 'Missing firebase_order_id' });
+  }
+
+  try {
+    const orderRef = adminDb.collection('orders').doc(firebase_order_id);
+
+    const txResult = await adminDb.runTransaction(async (transaction) => {
+      const orderDoc = await transaction.get(orderRef);
+      if (!orderDoc.exists) {
+        const err = new Error('Order not found');
+        err.status = 404;
+        throw err;
+      }
+
+      const orderData = orderDoc.data();
+
+      if (orderData.status === 'Cancelled') {
+        const err = new Error('Order is already cancelled');
+        err.status = 400;
+        throw err;
+      }
+
+      if (orderData.status === 'Delivered Successfully') {
+        const err = new Error('Delivered orders cannot be cancelled');
+        err.status = 400;
+        throw err;
+      }
+
+      const isPaid = Boolean(orderData.transactionId);
+      const shouldRestoreStock = isPaid && !orderData.stockRestored;
+
+      if (shouldRestoreStock) {
+        const items = Array.isArray(orderData.items) ? orderData.items : [];
+        const productQtys = new Map();
+        for (const item of items) {
+          const rawId = item.productId ?? item.id;
+          if (rawId) {
+            const docId = String(rawId);
+            const qty = Number(item.quantity) || 1;
+            productQtys.set(docId, (productQtys.get(docId) || 0) + qty);
+          }
+        }
+
+        for (const [docId, addQty] of productQtys.entries()) {
+          const prodRef = adminDb.collection('products').doc(docId);
+          transaction.update(prodRef, {
+            stock: FieldValue.increment(addQty)
+          });
+        }
+      }
+
+      const adminEmail = adminUser.email || 'admin';
+      const updateData = {
+        status: 'Cancelled',
+        cancelledAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+        statusHistory: FieldValue.arrayUnion({
+          status: 'Cancelled',
+          at: new Date().toISOString(),
+          by: adminEmail,
+          note: reason ? `Cancelled by admin: ${reason}` : 'Cancelled by admin'
+        })
+      };
+
+      if (isPaid) {
+        updateData.stockRestored = true;
+      }
+
+      transaction.update(orderRef, updateData);
+
+      return {
+        success: true,
+        isPaid,
+        transactionId: orderData.transactionId || null,
+        orderId: orderData.orderId || firebase_order_id
+      };
+    });
+
+    const refundNote = txResult.isPaid && txResult.transactionId
+      ? `Razorpay refund must be done manually in the Razorpay dashboard for Payment ID: ${txResult.transactionId}`
+      : null;
+
+    return res.status(200).json({
+      success: true,
+      message: 'Order cancelled successfully',
+      isPaid: txResult.isPaid,
+      transactionId: txResult.transactionId,
+      refundNote
+    });
+  } catch (error) {
+    console.error('admin-cancel-order error:', error);
+    return res.status(error.status || 500).json({
+      error: error.message || 'Internal Server Error'
+    });
+  }
+}

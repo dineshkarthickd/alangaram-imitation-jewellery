@@ -22,6 +22,9 @@ const AdminManageOrders = () => {
   const [manualPaymentId, setManualPaymentId] = useState('');
   const [manualPayLoading, setManualPayLoading] = useState(false);
   const [manualPayError, setManualPayError] = useState<string | null>(null);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [refundNotice, setRefundNotice] = useState<{ note: string; paymentId?: string } | null>(null);
   useEffect(() => {
     setFetchingProducts(true);
     setGlobalError(null);
@@ -321,6 +324,75 @@ const AdminManageOrders = () => {
     }
   };
 
+  const FORWARD_STATUS_TRANSITIONS: Record<string, string> = {
+    'Order Confirmed': 'Shipping',
+    'Shipping': 'Ready to Deliver',
+    'Ready to Deliver': 'Delivered Successfully'
+  };
+
+  const getAllowedStatusTransitions = (order: any): string[] => {
+    if (!order) return [];
+    const status = order.status;
+    const isPaid = Boolean(order.transactionId);
+
+    // Terminal statuses
+    if (['Delivered Successfully', 'Cancelled'].includes(status)) {
+      return [];
+    }
+
+    // Unpaid orders cannot be set to fulfilment statuses from the dropdown
+    if (!isPaid) {
+      return ['Cancelled'];
+    }
+
+    // Paid orders: forward next step + Cancelled
+    const allowed = [];
+    const nextForward = FORWARD_STATUS_TRANSITIONS[status];
+    if (nextForward) {
+      allowed.push(nextForward);
+    }
+    allowed.push('Cancelled');
+    return allowed;
+  };
+
+  const handleCancelOrder = async () => {
+    if (!selectedAdminOrder) return;
+    setCancelling(true);
+    try {
+      const token = await currentUser?.getIdToken();
+      const res = await fetch('/api/admin-cancel-order', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          firebase_order_id: selectedAdminOrder.id
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to cancel order');
+      }
+
+      if (data.refundNote) {
+        setRefundNotice({
+          note: data.refundNote,
+          paymentId: data.transactionId
+        });
+      } else {
+        setSuccessPopup('Order cancelled successfully!');
+      }
+      setCancelModalOpen(false);
+    } catch (err: any) {
+      console.error('Cancel order error:', err);
+      setGlobalError(err.message || 'Failed to cancel order');
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const needsAttention = (order: any): boolean => {
     return Boolean(
       order.paymentMismatch ||
@@ -601,6 +673,19 @@ const AdminManageOrders = () => {
               )}
             </div>
           )}
+
+          {selectedAdminOrder.status === 'Cancelled' && selectedAdminOrder.transactionId && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 md:p-5 text-amber-900 text-xs md:text-sm space-y-1">
+              <p className="font-semibold flex items-center gap-1.5 text-amber-800">
+                <AlertCircle size={16} className="text-amber-600 flex-shrink-0" />
+                Manual Refund Required
+              </p>
+              <p>This order was paid with Razorpay. Razorpay refund must be done manually in the Razorpay dashboard for:</p>
+              <p className="font-mono font-bold text-xs bg-white/80 p-2 rounded border border-amber-200 inline-block select-all">
+                Payment ID: {selectedAdminOrder.transactionId}
+              </p>
+            </div>
+          )}
           
           <div className="bg-white border border-charcoal/10 rounded-xl shadow-sm overflow-hidden">
             <div className="bg-[#FAF8F5] px-4 md:px-6 py-4 border-b border-charcoal/5 flex flex-wrap gap-4 items-center justify-between min-w-0">
@@ -662,69 +747,65 @@ const AdminManageOrders = () => {
                     }
                   }}
                 >
-                  <div 
-                    onClick={() => setIsStatusDropdownOpen(!isStatusDropdownOpen)}
-                    className={`text-[10px] md:text-sm bg-white border ${isStatusDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded px-3 py-1.5 md:py-2.5 outline-none cursor-pointer flex justify-between items-center transition-colors w-full`}
-                  >
-                    <span className="text-charcoal font-medium">
-                      {selectedAdminOrder.status}
-                    </span>
-                    <ChevronDown size={14} className={`text-charcoal/40 transition-transform ${isStatusDropdownOpen ? 'rotate-180' : ''}`} />
-                  </div>
-                  
-                  {isStatusDropdownOpen && (
-                    <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
-                      {["Order Confirmed", "Shipping", "Ready to Deliver", "Delivered Successfully", "Cancelled"].map(status => {
-                        const isDisallowedUnpaid = !selectedAdminOrder.transactionId && ["Shipping", "Ready to Deliver", "Delivered Successfully"].includes(status);
+                  {(() => {
+                    const allowedStatuses = getAllowedStatusTransitions(selectedAdminOrder);
+                    const isTerminal = allowedStatuses.length === 0;
 
-                        return (
-                          <div 
-                            key={status} 
-                            onClick={async () => {
-                              if (isDisallowedUnpaid) {
-                                alert("Cannot transition an unpaid order to shipping or delivery. Mark order as paid first.");
-                                return;
-                              }
-                              if (status === 'Cancelled') {
-                                if (!window.confirm("Are you sure you want to mark this order as Cancelled?")) {
-                                  return;
-                                }
-                              }
-                              try {
-                                const updateData: any = { 
-                                  status,
-                                  updatedAt: serverTimestamp(),
-                                  statusHistory: arrayUnion({
-                                    status,
-                                    at: new Date().toISOString(),
-                                    by: currentUser?.email || 'admin'
-                                  })
-                                };
-                                await updateDoc(doc(db, 'orders', selectedAdminOrder.id), updateData);
-                                const updatedOrder = { ...selectedAdminOrder, ...updateData };
-                                setAdminOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
-                                setSelectedAdminOrder(updatedOrder);
-                                setSuccessPopup(`Status updated to "${status}"`);
-                              } catch {
-                                setGlobalError('Failed to update status');
-                              }
-                              setIsStatusDropdownOpen(false);
-                            }}
-                            className={`px-3 md:px-4 py-2 text-[10px] md:text-sm transition-colors ${
-                              isDisallowedUnpaid
-                                ? 'text-charcoal/30 cursor-not-allowed bg-gray-50'
-                                : selectedAdminOrder.status === status
-                                ? 'bg-cream font-medium text-[#C4A47C] cursor-pointer'
-                                : 'text-charcoal/80 hover:bg-cream/50 cursor-pointer'
-                            }`}
-                            title={isDisallowedUnpaid ? "Unpaid order cannot be shipped or delivered" : undefined}
-                          >
-                            {status} {isDisallowedUnpaid && "(Unpaid)"}
+                    return (
+                      <>
+                        <div 
+                          onClick={() => {
+                            if (!isTerminal) setIsStatusDropdownOpen(!isStatusDropdownOpen);
+                          }}
+                          className={`text-[10px] md:text-sm bg-white border ${isStatusDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} ${isTerminal ? 'opacity-80 cursor-default' : 'cursor-pointer'} rounded px-3 py-1.5 md:py-2.5 outline-none flex justify-between items-center transition-colors w-full`}
+                        >
+                          <span className="text-charcoal font-medium">
+                            {selectedAdminOrder.status}
+                          </span>
+                          {!isTerminal && (
+                            <ChevronDown size={14} className={`text-charcoal/40 transition-transform ${isStatusDropdownOpen ? 'rotate-180' : ''}`} />
+                          )}
+                        </div>
+                        
+                        {isStatusDropdownOpen && !isTerminal && (
+                          <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
+                            {allowedStatuses.map(status => (
+                              <div 
+                                key={status} 
+                                onClick={async () => {
+                                  setIsStatusDropdownOpen(false);
+                                  if (status === 'Cancelled') {
+                                    setCancelModalOpen(true);
+                                    return;
+                                  }
+                                  try {
+                                    const updateData: any = { 
+                                      status,
+                                      updatedAt: serverTimestamp(),
+                                      statusHistory: arrayUnion({
+                                        status,
+                                        at: new Date().toISOString(),
+                                        by: currentUser?.email || 'admin'
+                                      })
+                                    };
+                                    await updateDoc(doc(db, 'orders', selectedAdminOrder.id), updateData);
+                                    setSuccessPopup(`Status updated to "${status}"`);
+                                  } catch {
+                                    setGlobalError('Failed to update status');
+                                  }
+                                }}
+                                className={`px-3 md:px-4 py-2 text-[10px] md:text-sm transition-colors text-charcoal/80 hover:bg-cream/50 cursor-pointer ${
+                                  status === 'Cancelled' ? 'text-red-600 hover:bg-red-50 font-medium' : ''
+                                }`}
+                              >
+                                {status === 'Cancelled' ? 'Cancel Order' : `Advance to: ${status}`}
+                              </div>
+                            ))}
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -841,6 +922,73 @@ const AdminManageOrders = () => {
         </div>
       )}
     
+      {/* CANCEL CONFIRMATION MODAL */}
+      {cancelModalOpen && selectedAdminOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
+            <h3 className="font-serif text-xl text-charcoal mb-2">Cancel Order #{selectedAdminOrder.orderId}</h3>
+            <p className="text-xs md:text-sm text-charcoal/70 mb-4">
+              Are you sure you want to cancel this order?
+            </p>
+            {selectedAdminOrder.transactionId && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs md:text-sm text-amber-900 mb-4 space-y-1">
+                <p className="font-semibold">⚠️ Important Notice for Paid Order:</p>
+                <p>Payment ID: <span className="font-mono font-bold">{selectedAdminOrder.transactionId}</span></p>
+                <p>Stock will be restored. A manual refund in the Razorpay dashboard must be completed manually.</p>
+              </div>
+            )}
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => setCancelModalOpen(false)}
+                className="px-4 py-2 rounded text-xs md:text-sm border border-charcoal/20 hover:bg-charcoal/5 transition-colors font-medium text-charcoal"
+              >
+                Keep Order
+              </button>
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={handleCancelOrder}
+                className="bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white px-5 py-2 rounded text-xs md:text-sm font-medium transition-colors flex items-center gap-2 shadow-sm"
+              >
+                {cancelling && <Loader2 size={14} className="animate-spin" />}
+                Confirm Cancellation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REFUND NOTICE MODAL */}
+      {refundNotice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
+            <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4 text-amber-600">
+              <AlertCircle size={24} />
+            </div>
+            <h3 className="font-serif text-xl text-charcoal mb-2 text-center">Order Cancelled</h3>
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-xs md:text-sm text-amber-900 mb-5 space-y-2">
+              <p className="font-semibold">{refundNotice.note}</p>
+              {refundNotice.paymentId && (
+                <p className="font-mono text-xs bg-white/80 p-2 rounded border border-amber-200 select-all">
+                  Payment ID: {refundNotice.paymentId}
+                </p>
+              )}
+            </div>
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setRefundNotice(null)}
+                className="btn-luxury btn-luxury-solid px-6 py-2 text-xs md:text-sm"
+              >
+                Acknowledged
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* SUCCESS POPUP MODAL */}
       {successPopup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in">
