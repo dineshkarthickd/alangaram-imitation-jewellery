@@ -65,9 +65,13 @@ const AdminStoreSettings = () => {
     setTestTelegramResult(null);
 
     try {
+      const token = currentUser ? await currentUser.getIdToken() : '';
       const res = await fetch('/api/send-telegram', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({
           testAlert: true,
           customBotToken: telegramBotToken.trim(),

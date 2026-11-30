@@ -119,7 +119,7 @@ export async function sendTelegramOrderAlert(order) {
         if (pSnap.exists && pSnap.data()?.productId) {
           sku = pSnap.data().productId;
         }
-      } catch (e) {
+      } catch {
         // Fall back to docId
       }
     }
