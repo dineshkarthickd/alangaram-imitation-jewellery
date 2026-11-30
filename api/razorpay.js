@@ -1,18 +1,103 @@
+import { FieldValue } from 'firebase-admin/firestore';
+import { adminDb } from './_lib/firebaseAdmin.js';
+import { requireUser } from './_lib/auth.js';
+import { shippingFor, parseAmount } from './_lib/pricing.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
 
-  const { amount, receipt } = req.body;
-  const key_id = process.env.RAZORPAY_KEY_ID;
-  const key_secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!adminDb) {
+    return res.status(500).json({ error: 'Database unavailable' });
+  }
 
-  if (!key_id || !key_secret) {
-    console.error("Razorpay API keys are missing in Environment Variables");
-    return res.status(500).json({ error: 'Payment gateway configuration error' });
+  let decoded;
+  try {
+    decoded = await requireUser(req);
+  } catch (err) {
+    return res.status(err.status || 401).json({ error: err.message });
+  }
+
+  const { firebase_order_id } = req.body || {};
+  if (!firebase_order_id) {
+    return res.status(400).json({ error: 'Missing firebase_order_id' });
   }
 
   try {
+    const orderRef = adminDb.collection('orders').doc(firebase_order_id);
+    const orderSnap = await orderRef.get();
+
+    if (!orderSnap.exists) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const order = orderSnap.data();
+
+    if (order.userId !== decoded.uid) {
+      return res.status(403).json({ error: 'Forbidden: You do not own this order' });
+    }
+
+    if (order.status !== 'Pending Payment') {
+      return res.status(400).json({ error: `Order status is '${order.status}', expected 'Pending Payment'` });
+    }
+
+    const items = Array.isArray(order.items) ? order.items : [];
+    if (items.length === 0) {
+      return res.status(400).json({ error: 'Order contains no items' });
+    }
+
+    // 1. Group items by product doc ID
+    const productQtys = new Map();
+    for (const item of items) {
+      const rawDocId = item.productId ?? item.id;
+      if (!rawDocId) {
+        return res.status(400).json({ error: 'Order item is missing product identifier' });
+      }
+      const docId = String(rawDocId);
+      const qty = Number(item.quantity) || 1;
+      productQtys.set(docId, (productQtys.get(docId) || 0) + qty);
+    }
+
+    // 2. Load each product and verify stock
+    const productDocs = new Map();
+    for (const [docId, totalQty] of productQtys.entries()) {
+      const prodSnap = await adminDb.collection('products').doc(docId).get();
+      if (!prodSnap.exists) {
+        return res.status(400).json({ error: `Product '${docId}' no longer exists` });
+      }
+      const prodData = prodSnap.data();
+      const stock = Number(prodData.stock) || 0;
+      if (stock < totalQty) {
+        return res.status(400).json({
+          error: `Insufficient stock for '${prodData.name || docId}'. Available: ${stock}, Requested: ${totalQty}`
+        });
+      }
+      productDocs.set(docId, prodData);
+    }
+
+    // 3. Price each line: parseAmount(product.finalPrice) * qty
+    let itemsSubtotal = 0;
+    for (const item of items) {
+      const docId = String(item.productId ?? item.id);
+      const prodData = productDocs.get(docId);
+      const lineQty = Number(item.quantity) || 1;
+      const unitPrice = parseAmount(prodData.finalPrice);
+      itemsSubtotal += unitPrice * lineQty;
+    }
+
+    // 4. Add shipping
+    const shippingCost = shippingFor(order.customerInfo?.state);
+    const totalAmount = itemsSubtotal + shippingCost;
+    const razorpayAmount = Math.round(totalAmount * 100); // paise
+
+    const key_id = process.env.RAZORPAY_KEY_ID;
+    const key_secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!key_id || !key_secret) {
+      console.error("Razorpay API keys are missing in Environment Variables");
+      return res.status(500).json({ error: 'Payment gateway configuration error' });
+    }
+
     const response = await fetch('https://api.razorpay.com/v1/orders', {
       method: 'POST',
       headers: {
@@ -20,21 +105,39 @@ export default async function handler(req, res) {
         'Authorization': 'Basic ' + Buffer.from(key_id + ':' + key_secret).toString('base64')
       },
       body: JSON.stringify({
-        amount: Math.round(amount * 100), // Razorpay accepts paise, so multiply INR by 100
+        amount: razorpayAmount,
         currency: 'INR',
-        receipt: receipt
+        receipt: order.orderId,
+        notes: {
+          firebase_order_id: firebase_order_id
+        }
       })
     });
-    
+
     const data = await response.json();
-    
-    if (response.ok) {
-      res.status(200).json(data);
-    } else {
-      res.status(response.status).json(data);
+
+    if (!response.ok) {
+      console.error('Razorpay order creation error:', data);
+      return res.status(response.status).json(data);
     }
+
+    // Update the Firestore order
+    await orderRef.update({
+      razorpayOrderId: data.id,
+      totalAmount: totalAmount,
+      shippingCost: shippingCost,
+      amountVerifiedAt: FieldValue.serverTimestamp()
+    });
+
+    return res.status(200).json({
+      id: data.id,
+      amount: data.amount,
+      currency: data.currency,
+      totalAmount: totalAmount
+    });
+
   } catch (error) {
-    console.error('Razorpay API Error:', error);
-    res.status(500).json({ error: 'Internal Server Error' });
+    console.error('Razorpay handler error:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
   }
 }
