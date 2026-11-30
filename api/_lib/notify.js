@@ -23,7 +23,10 @@ export async function sendOrderEmail(order) {
     auth: {
       user: emailUser,
       pass: emailPass
-    }
+    },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000
   });
 
   const items = Array.isArray(order.items) ? order.items : [];
@@ -164,7 +167,8 @@ ${itemsList}
       chat_id: chatId,
       text: message,
       parse_mode: 'HTML'
-    })
+    }),
+    signal: AbortSignal.timeout(8000)
   });
 
   const data = await response.json();
@@ -235,7 +239,8 @@ ${itemsList || 'None'}`;
         chat_id: chatId,
         text: message,
         parse_mode: 'HTML'
-      })
+      }),
+      signal: AbortSignal.timeout(8000)
     });
 
     const data = await response.json();

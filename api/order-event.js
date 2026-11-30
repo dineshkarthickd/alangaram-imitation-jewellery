@@ -52,7 +52,10 @@ export default async function handler(req, res) {
         throw error;
       }
 
-      const alertsSent = Array.isArray(orderData.alertsSent) ? [...orderData.alertsSent] : [];
+      // If the order already has a transactionId or status 'Order Confirmed', record nothing and send NO alert.
+      if (orderData.transactionId || orderData.status === 'Order Confirmed') {
+        return;
+      }
       const updates = {};
 
       if (event === 'payment_failed') {
@@ -80,6 +83,10 @@ export default async function handler(req, res) {
         transaction.update(orderRef, updates);
       }
     });
+
+    if (orderData?.transactionId || orderData?.status === 'Order Confirmed') {
+      return res.status(200).json({ success: true, ignored: true, reason: 'Order already confirmed' });
+    }
 
     if (shouldAlert && orderData) {
       try {
