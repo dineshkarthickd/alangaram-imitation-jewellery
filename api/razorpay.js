@@ -48,15 +48,18 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Order contains no items' });
     }
 
-    // 1. Group items by product doc ID
+    // 1. Validate quantities and group items by product doc ID
     const productQtys = new Map();
     for (const item of items) {
       const rawDocId = item.productId ?? item.id;
       if (!rawDocId) {
         return res.status(400).json({ error: 'Order item is missing product identifier' });
       }
+      const qty = item.quantity;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 20) {
+        return res.status(400).json({ error: `Invalid item quantity: ${qty}. Must be an integer between 1 and 20` });
+      }
       const docId = String(rawDocId);
-      const qty = Number(item.quantity) || 1;
       productQtys.set(docId, (productQtys.get(docId) || 0) + qty);
     }
 
@@ -82,7 +85,7 @@ export default async function handler(req, res) {
     for (const item of items) {
       const docId = String(item.productId ?? item.id);
       const prodData = productDocs.get(docId);
-      const lineQty = Number(item.quantity) || 1;
+      const lineQty = item.quantity;
       const unitPrice = parseAmount(prodData.finalPrice);
       itemsSubtotal += unitPrice * lineQty;
     }

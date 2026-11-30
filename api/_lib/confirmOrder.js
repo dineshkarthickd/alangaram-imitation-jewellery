@@ -99,12 +99,29 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
       }
     }
 
-    // Group product quantities per doc ID
+    // Group product quantities per doc ID with strict quantity validation
     const items = Array.isArray(orderData.items) ? orderData.items : [];
+    if (items.length === 0) {
+      const err = new Error('Order contains no items');
+      err.status = 400;
+      throw err;
+    }
+
     const productQtys = new Map();
     for (const item of items) {
-      const docId = String(item.productId ?? item.id);
-      const qty = Number(item.quantity) || 1;
+      const rawDocId = item.productId ?? item.id;
+      if (!rawDocId) {
+        const err = new Error('Order item is missing product identifier');
+        err.status = 400;
+        throw err;
+      }
+      const qty = item.quantity;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 20) {
+        const err = new Error(`Invalid item quantity: ${qty}. Must be an integer between 1 and 20`);
+        err.status = 400;
+        throw err;
+      }
+      const docId = String(rawDocId);
       productQtys.set(docId, (productQtys.get(docId) || 0) + qty);
     }
 
