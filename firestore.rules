@@ -60,8 +60,12 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow create: if request.auth != null &&
         request.auth.uid == request.resource.data.userId &&
+        request.resource.data.keys().hasOnly(['orderId','userId','customerInfo','items','totalAmount','shippingCost','status','paymentMode','createdAt']) &&
         request.resource.data.status == 'Pending Payment' &&
-        !request.resource.data.keys().hasAny(['transactionId', 'razorpayOrderId', 'paidAt']);
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.items is list &&
+        request.resource.data.items.size() >= 1 &&
+        request.resource.data.items.size() <= 50;
 
       allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
 

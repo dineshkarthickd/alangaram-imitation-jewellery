@@ -9,6 +9,33 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
     throw err;
   }
 
+  const key_id = process.env.RAZORPAY_KEY_ID;
+  const key_secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!key_id || !key_secret) {
+    const err = new Error('Payment gateway configuration error');
+    err.status = 500;
+    throw err;
+  }
+
+  const rzpOrderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+    headers: {
+      Authorization: 'Basic ' + Buffer.from(`${key_id}:${key_secret}`).toString('base64')
+    }
+  });
+
+  if (!rzpOrderRes.ok) {
+    const err = new Error(`Failed to fetch Razorpay order: ${rzpOrderRes.status}`);
+    err.status = rzpOrderRes.status >= 500 ? 500 : 400;
+    throw err;
+  }
+
+  const rzpOrderData = await rzpOrderRes.json();
+  if (rzpOrderData.notes?.firebase_order_id !== firebaseOrderId) {
+    const err = new Error('Razorpay order notes do not match this order');
+    err.status = 400;
+    throw err;
+  }
+
   const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
 
   const txResult = await adminDb.runTransaction(async (transaction) => {
@@ -24,6 +51,12 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
     if (expectedUserId && orderData.userId !== expectedUserId) {
       const err = new Error('Forbidden: You do not own this order');
       err.status = 403;
+      throw err;
+    }
+
+    if (!orderData.amountVerifiedAt) {
+      const err = new Error('Order amount has not been verified by server');
+      err.status = 400;
       throw err;
     }
 
