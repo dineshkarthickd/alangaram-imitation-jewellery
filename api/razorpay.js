@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireUser } from './_lib/auth.js';
 import { shippingFor, parseAmount } from './_lib/pricing.js';
+import { confirmOrder } from './_lib/confirmOrder.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -102,19 +103,46 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Payment gateway configuration error' });
     }
 
-    // Check if order already has a Razorpay order matching the recomputed amount
+    // Check every ID in order.razorpayOrderIds (and order.razorpayOrderId)
+    const existingIds = new Set();
+    if (order.razorpayOrderId) existingIds.add(order.razorpayOrderId);
+    if (Array.isArray(order.razorpayOrderIds)) {
+      order.razorpayOrderIds.forEach(id => existingIds.add(id));
+    }
+
+    const authHeader = 'Basic ' + Buffer.from(key_id + ':' + key_secret).toString('base64');
     let reusableOrder = null;
-    const existingRzpId = order.razorpayOrderId;
-    if (existingRzpId) {
+
+    for (const rzpId of existingIds) {
       try {
-        const checkRes = await fetch(`https://api.razorpay.com/v1/orders/${existingRzpId}`, {
-          headers: {
-            'Authorization': 'Basic ' + Buffer.from(key_id + ':' + key_secret).toString('base64')
-          }
+        const checkRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}`, {
+          headers: { 'Authorization': authHeader }
         });
         if (checkRes.ok) {
           const checkData = await checkRes.json();
-          if (checkData.amount === razorpayAmount && checkData.status !== 'paid') {
+          if (checkData.status === 'paid') {
+            const paymentsRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}/payments`, {
+              headers: { 'Authorization': authHeader }
+            });
+            if (paymentsRes.ok) {
+              const paymentsData = await paymentsRes.json();
+              const paymentList = Array.isArray(paymentsData.items) ? paymentsData.items : [];
+              const capturedPayment = paymentList.find(p => p.status === 'captured') || paymentList[0];
+              if (capturedPayment) {
+                await confirmOrder({
+                  firebaseOrderId: firebase_order_id,
+                  razorpayOrderId: rzpId,
+                  razorpayPaymentId: capturedPayment.id,
+                  paidAmountPaise: capturedPayment.amount,
+                  source: 'reconcile'
+                });
+                return res.status(200).json({
+                  alreadyPaid: true,
+                  orderId: order.orderId
+                });
+              }
+            }
+          } else if (checkData.amount === razorpayAmount && !reusableOrder) {
             reusableOrder = checkData;
           }
         }

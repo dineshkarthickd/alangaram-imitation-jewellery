@@ -37,7 +37,14 @@ const Checkout = () => {
 
   const [loading, setLoading] = useState(false);
   const [paymentInProgress, setPaymentInProgress] = useState(false);
-  const [verificationPending, setVerificationPending] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('alangaram_verification_pending');
+      return !!saved;
+    } catch {
+      return false;
+    }
+  });
   const [fetchingSettings, setFetchingSettings] = useState(true);
   
   const [formData, setFormData] = useState({
@@ -337,6 +344,20 @@ const Checkout = () => {
 
         const data = await response.json();
         
+        if (response.ok && data.alreadyPaid) {
+          fireSuccessConfetti();
+          setPlacedOrderId(data.orderId || orderId);
+          setOrderSuccess(true);
+          clearCart();
+          setLoading(false);
+          setPaymentInProgress(false);
+          try {
+            sessionStorage.removeItem('alangaram_pending_order');
+            sessionStorage.removeItem('alangaram_verification_pending');
+          } catch {}
+          return;
+        }
+
         if (response.ok && data.id) {
           let paymentFailedOccurred = false;
           let paymentSuccessOccurred = false;
@@ -391,13 +412,19 @@ const Checkout = () => {
                 
                 if (verifyRes.ok && verifyData.success) {
                   paymentSuccessOccurred = true;
-                  sessionStorage.removeItem('alangaram_pending_order');
+                  try {
+                    sessionStorage.removeItem('alangaram_pending_order');
+                    sessionStorage.removeItem('alangaram_verification_pending');
+                  } catch {}
                   clearCart();
                   setOrderSuccess(true);
                   fireSuccessConfetti();
                 } else {
                   const errorMsg = verifyData.error || "Payment verification failed! Please contact support.";
                   reportOrderEvent(firebaseOrderId, 'verification_failed', errorMsg);
+                  try {
+                    sessionStorage.setItem('alangaram_verification_pending', JSON.stringify({ firebaseOrderId }));
+                  } catch {}
                   setVerificationPending(true);
                   console.error("Verification failed:", verifyData);
                 }
@@ -405,6 +432,9 @@ const Checkout = () => {
                 console.error("Failed to verify payment:", e);
                 const errorMsg = e?.message || "Network error during payment verification.";
                 reportOrderEvent(firebaseOrderId, 'verification_failed', errorMsg);
+                try {
+                  sessionStorage.setItem('alangaram_verification_pending', JSON.stringify({ firebaseOrderId }));
+                } catch {}
                 setVerificationPending(true);
               } finally {
                 setPaymentInProgress(false);
@@ -532,7 +562,7 @@ const Checkout = () => {
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
           <button onClick={() => navigate('/my-orders')} className="btn-luxury px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm">
-            Track My Order
+            View My Orders
           </button>
           <button onClick={() => navigate('/')} className="px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm bg-charcoal/5 hover:bg-charcoal/10 text-charcoal rounded-md transition-colors">
             Continue Shopping
