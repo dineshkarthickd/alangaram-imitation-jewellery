@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from './AuthContext';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -39,14 +39,23 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
     }
   });
 
-  // Clear state and localStorage on user sign-out
+  const prevUidRef = useRef<string | null | undefined>(undefined);
+
+  // Clear state and localStorage only on a real sign-out (when changing from a uid to null)
   useEffect(() => {
-    if (!loading && !currentUser) {
-      setIsCloudSynced(false);
-      setWishlistItems([]);
-      try {
-        localStorage.removeItem('alangaram_wishlist');
-      } catch {}
+    if (!loading) {
+      const prevUid = prevUidRef.current;
+      const currentUid = currentUser?.uid || null;
+
+      if (prevUid && !currentUid) {
+        setIsCloudSynced(false);
+        setWishlistItems([]);
+        try {
+          localStorage.removeItem('alangaram_wishlist');
+        } catch {}
+      }
+
+      prevUidRef.current = currentUid;
     }
   }, [currentUser, loading]);
 
