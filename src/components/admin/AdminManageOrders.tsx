@@ -185,7 +185,7 @@ const AdminManageOrders = () => {
       const enrichedItems = await Promise.all((order.items || []).map(async (item: any) => {
         let realSku = item.productId || item.id;
         try {
-          const productSnap = await getDoc(doc(db, 'products', item.id));
+          const productSnap = await getDoc(doc(db, 'products', String(item.productId ?? item.id)));
           if (productSnap.exists() && productSnap.data().productId) {
             realSku = productSnap.data().productId;
           }
@@ -402,6 +402,14 @@ const AdminManageOrders = () => {
                   {selectedAdminOrder.transactionId || 'Unverified'}
                 </p>
               </div>
+              {selectedAdminOrder.stockIssue && (
+                <div className="min-w-0">
+                  <p className="text-[10px] uppercase tracking-widest text-red-600 font-semibold">Inventory Alert</p>
+                  <span className="inline-block bg-red-100 text-red-700 px-2 py-0.5 rounded text-[10px] md:text-xs font-semibold border border-red-200">
+                    Stock Issue
+                  </span>
+                </div>
+              )}
               <div className="flex flex-col gap-1 w-full md:w-auto min-w-0">
                 <label className="text-[10px] uppercase tracking-widest text-charcoal/50">Status</label>
                 <div 
@@ -551,6 +559,11 @@ const AdminManageOrders = () => {
                   <p className="font-semibold text-charcoal text-[12px] md:text-sm md:mb-2">₹{order.totalAmount}</p>
                   <div className="text-right min-w-0">
                     <div className="flex items-center justify-end gap-1.5 text-[10px] md:text-xs font-medium">
+                      {order.stockIssue && (
+                        <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded text-[10px] font-semibold border border-red-200">
+                          Stock Issue
+                        </span>
+                      )}
                       <span className={order.status === 'Cancelled' ? 'text-red-600' : 'text-green-700'}>
                         {order.status}
                       </span>
