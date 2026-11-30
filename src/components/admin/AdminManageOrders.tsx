@@ -90,7 +90,7 @@ const AdminManageOrders = () => {
       
       // Load Logo Image
       const img = new Image();
-      img.src = '/Mock-Images/Loader Image.png';
+      img.src = '/Mock-Images/invoice-logo.png';
       
       // Wait for image to load to include in PDF
       await new Promise((resolve) => {

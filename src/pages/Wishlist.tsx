@@ -70,7 +70,7 @@ const Wishlist = () => {
       <div className="min-h-[80vh] flex flex-col items-center justify-center pt-16 md:pt-24 px-4 md:px-8">
         <div className="mb-4 md:mb-6">
           <img 
-            src="/Mock-Images/Loader Image.png" 
+            src="/Mock-Images/logo.webp" 
             alt="Empty Wishlist Logo" 
             className="w-20 md:w-28 h-auto object-contain opacity-100"
           />

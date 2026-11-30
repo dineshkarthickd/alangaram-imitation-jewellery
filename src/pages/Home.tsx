@@ -67,12 +67,12 @@ const Home = () => {
         {/* Desktop Image */}
         <div 
           className="hidden md:block absolute inset-0 w-full h-full bg-cover bg-[center_20%]"
-          style={{ backgroundImage: `url('/Mock-Images/Desktop.jpg')` }}
+          style={{ backgroundImage: `url('/Mock-Images/Desktop.webp')` }}
         />
         {/* Mobile Image */}
         <div 
-          className="block md:hidden absolute inset-0 w-full h-full bg-cover bg-[75%_center]"
-          style={{ backgroundImage: `url('/Mock-Images/Mobile.jpg')` }}
+          className="block md:hidden absolute inset-0 w-full h-full bg-[cover] bg-[75%_center]"
+          style={{ backgroundImage: `url('/Mock-Images/Mobile.webp')` }}
         />
         
         {/* Dark gradient for readable text on all screen sizes */}
@@ -220,7 +220,7 @@ const Home = () => {
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center gap-8 md:gap-16 w-full min-w-0">
           <div className="w-full md:w-1/2 aspect-[4/3] rounded-xl overflow-hidden shadow-[0_15px_40px_rgba(0,0,0,0.08)] group min-w-0">
             <img 
-              src="/Mock-Images/Stories behind the shine.png" 
+              src="/Mock-Images/Stories behind the shine.webp" 
               alt="Stories behind the shine" 
               className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105"
               loading="lazy"

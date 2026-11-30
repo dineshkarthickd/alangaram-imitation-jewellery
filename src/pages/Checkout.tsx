@@ -392,7 +392,7 @@ const Checkout = () => {
             currency: data.currency,
             name: "Alangaram Jewellery",
             description: `Order ${orderId}`,
-            image: "https://alangaramimitationjewellery.vercel.app/Mock-Images/Loader%20Image.png",
+            image: "https://alangaramimitationjewellery.vercel.app/Mock-Images/invoice-logo.png",
             order_id: data.id,
             handler: async function (paymentResponse: any) {
               try {

@@ -594,7 +594,7 @@ const MyOrders = () => {
       {allOrderItems.length === 0 ? (
         <div className="text-center py-12 md:py-16 bg-white border border-charcoal/10 rounded-xl md:rounded-2xl mx-auto w-full min-w-0 flex flex-col items-center">
           <img 
-            src="/Mock-Images/Loader Image.png" 
+            src="/Mock-Images/logo.webp" 
             alt="Empty Orders Logo" 
             className="w-16 md:w-20 h-auto object-contain opacity-100 mb-3 md:mb-4"
           />

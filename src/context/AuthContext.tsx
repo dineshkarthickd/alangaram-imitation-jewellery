@@ -139,7 +139,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           >
             <div className="w-16 h-16 md:w-20 md:h-20 bg-cream rounded-full border border-charcoal/10 shadow-sm overflow-hidden mb-4 md:mb-5">
               <img 
-                src="/Mock-Images/Loader Image.png" 
+                src="/Mock-Images/logo.webp" 
                 alt="Alangaram Logo" 
                 className="w-full h-full object-contain p-3"
               />
