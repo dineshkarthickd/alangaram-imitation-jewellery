@@ -46,6 +46,9 @@ export async function sendOrderEmail(order) {
   const safeOrderId = escapeHtml(order.orderId || '');
   const safeShippingAddress = `${escapeHtml(cInfo.address || '')}, ${escapeHtml(cInfo.district || '')}, ${escapeHtml(cInfo.state || '')} - ${escapeHtml(cInfo.pincode || '')}`;
 
+  const isTamilNadu = cInfo.state === 'Tamil Nadu';
+  const estimatedDeliveryText = isTamilNadu ? '7–10 days' : 'depends on courier (usually 7–14 days)';
+
   const htmlContent = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
       <div style="text-align: center; margin-bottom: 20px;">
@@ -60,7 +63,7 @@ export async function sendOrderEmail(order) {
         <h3 style="margin-top: 0; color: #333;">Order Details</h3>
         <p style="margin: 5px 0;"><strong>Order ID:</strong> ${safeOrderId}</p>
         <p style="margin: 5px 0;"><strong>Total Amount:</strong> ₹${order.totalAmount}</p>
-        <p style="margin: 5px 0;"><strong>Estimated Delivery:</strong> 7 - 10 Days</p>
+        <p style="margin: 5px 0;"><strong>Estimated Delivery:</strong> ${escapeHtml(estimatedDeliveryText)}</p>
         <p style="margin: 5px 0;"><strong>Shipping Address:</strong><br>${safeShippingAddress}</p>
       </div>
       

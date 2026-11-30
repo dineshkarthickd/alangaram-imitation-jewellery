@@ -247,9 +247,11 @@ const Products = () => {
                         }
                         addToCart({
                           id: product.id,
+                          productId: product.id,
                           name: product.name,
                           price: `₹ ${product.finalPrice}`,
-                          image: product.images[0]
+                          image: product.images[0],
+                          ...(product.stock != null ? { stock: product.stock } : {})
                         });
                       }} 
                       className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-2 md:py-3.5 text-[9px] md:text-xs shadow-md"
@@ -288,7 +290,7 @@ const Products = () => {
         <div key={`empty-${activeCategory}`} className="text-center py-10 md:py-20 text-charcoal/50 font-serif text-xl animate-page-fade flex flex-col items-center">
           <div className="mb-4 md:mb-6">
             <img 
-              src="/Mock-Images/Loader Image.png" 
+              src="/Mock-Images/logo.webp" 
               alt="No products" 
               className="w-16 md:w-20 h-auto object-contain opacity-100"
             />

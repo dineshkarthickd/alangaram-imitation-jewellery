@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from './AuthContext';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../config/firebase';
+import { db, auth } from '../config/firebase';
 
 export interface WishlistItem {
   id: string;
@@ -52,6 +52,7 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
         setWishlistItems([]);
         try {
           localStorage.removeItem('alangaram_wishlist');
+          localStorage.removeItem('alangaram_guest_wishlist');
         } catch {}
       }
 
@@ -63,28 +64,44 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const syncWithCloud = async () => {
       if (currentUser) {
+        const syncUid = currentUser.uid;
         try {
-          const userRef = doc(db, 'users', currentUser.uid);
+          const userRef = doc(db, 'users', syncUid);
           const snap = await getDoc(userRef);
-          const cloudData = snap.exists() ? snap.data().wishlist || [] : [];
-          
-          // Merge local and cloud data, preferring unique items by ID
-          let localData: WishlistItem[] = [];
-          try {
-            localData = JSON.parse(localStorage.getItem('alangaram_wishlist') || '[]');
-          } catch {
-            localData = [];
+
+          // If auth user changed while the sync was in flight, ignore the result
+          if (auth.currentUser?.uid !== syncUid) {
+            return;
           }
-          const merged = [...cloudData];
-          
-          localData.forEach((localItem: WishlistItem) => {
-            if (!merged.find(c => c.id === localItem.id)) {
-              merged.push(localItem);
+
+          // Cloud copy is the source of truth
+          const cloudData: WishlistItem[] = snap.exists() ? (snap.data().wishlist || []) : [];
+          const merged: WishlistItem[] = [...cloudData];
+
+          // Add only items that were added while logged out (guest session)
+          let guestWishlist: WishlistItem[] = [];
+          try {
+            guestWishlist = JSON.parse(localStorage.getItem('alangaram_guest_wishlist') || '[]');
+          } catch {
+            guestWishlist = [];
+          }
+
+          guestWishlist.forEach((guestItem: WishlistItem) => {
+            if (!merged.find(c => c.id === guestItem.id)) {
+              merged.push(guestItem);
             }
           });
 
+          // Clear guest session wishlist additions once merged
+          try {
+            localStorage.removeItem('alangaram_guest_wishlist');
+          } catch {}
+
+          if (auth.currentUser?.uid !== syncUid) {
+            return;
+          }
+
           setWishlistItems(merged);
-          // Save merged data back to cloud
           await setDoc(userRef, { wishlist: merged }, { merge: true });
           setIsCloudSynced(true);
         } catch (error) {
@@ -108,6 +125,15 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
   }, [wishlistItems, currentUser, isCloudSynced]);
 
   const addToWishlist = (item: WishlistItem) => {
+    if (!currentUser) {
+      try {
+        const guestWishlist: WishlistItem[] = JSON.parse(localStorage.getItem('alangaram_guest_wishlist') || '[]');
+        if (!guestWishlist.find(i => i.id === item.id)) {
+          guestWishlist.push(item);
+          localStorage.setItem('alangaram_guest_wishlist', JSON.stringify(guestWishlist));
+        }
+      } catch {}
+    }
     setWishlistItems(prev => {
       if (prev.find(i => i.id === item.id)) return prev;
       return [...prev, item];
@@ -115,6 +141,13 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const removeFromWishlist = (id: string) => {
+    if (!currentUser) {
+      try {
+        const guestWishlist: WishlistItem[] = JSON.parse(localStorage.getItem('alangaram_guest_wishlist') || '[]');
+        const updated = guestWishlist.filter(item => item.id !== id);
+        localStorage.setItem('alangaram_guest_wishlist', JSON.stringify(updated));
+      } catch {}
+    }
     setWishlistItems(prev => prev.filter(item => item.id !== id));
   };
 

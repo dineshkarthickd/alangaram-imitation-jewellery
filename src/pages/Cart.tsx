@@ -2,6 +2,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { Trash2, ArrowRight, Minus, Plus, } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { formatPrice } from '../utils/price';
 
 const Cart = () => {
   const { cartItems, removeFromCart, updateQuantity, cartTotal } = useCart();
@@ -13,7 +14,7 @@ const Cart = () => {
       <div className="min-h-[80vh] flex flex-col items-center justify-center pt-16 md:pt-24 px-4 md:px-8">
         <div className="mb-4 md:mb-6">
           <img 
-            src="/Mock-Images/Loader Image.png" 
+            src="/Mock-Images/logo.webp" 
             alt="Empty Cart Logo" 
             className="w-20 md:w-28 h-auto object-contain opacity-100"
           />
@@ -54,7 +55,7 @@ const Cart = () => {
                           Size: <span className="font-medium text-[#C4A47C]">{item.size}</span>
                         </p>
                       )}
-                      <p className="text-[#C4A47C] font-medium text-[13px] md:text-base">{item.price}</p>
+                      <p className="text-[#C4A47C] font-medium text-[13px] md:text-base">₹ {formatPrice(item.price)}</p>
                     </div>
                     <button 
                       onClick={() => removeFromCart(item.id)}

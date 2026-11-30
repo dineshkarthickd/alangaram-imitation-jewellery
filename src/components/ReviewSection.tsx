@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Star, MessageSquare, Loader2, UserCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Star, MessageSquare, Loader2, UserCircle, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { collection, addDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
 interface ReviewSectionProps {
@@ -9,6 +9,19 @@ interface ReviewSectionProps {
   reviews: any[];
   onReviewAdded: () => void;
 }
+
+const formatReviewDate = (createdAt: any): string => {
+  if (!createdAt) return '';
+  let date: Date;
+  if (typeof createdAt.toDate === 'function') {
+    date = createdAt.toDate();
+  } else if (typeof createdAt.seconds === 'number') {
+    date = new Date(createdAt.seconds * 1000);
+  } else {
+    date = new Date(createdAt);
+  }
+  return isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+};
 
 const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onReviewAdded }) => {
   const { currentUser, signInWithGoogle } = useAuth();
@@ -18,6 +31,59 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const [eligibilityLoading, setEligibilityLoading] = useState(false);
+  const [isBuyer, setIsBuyer] = useState(false);
+  const [alreadyReviewed, setAlreadyReviewed] = useState(false);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setIsBuyer(false);
+      setAlreadyReviewed(false);
+      setEligibilityLoading(false);
+      return;
+    }
+
+    let active = true;
+    const checkEligibility = async () => {
+      setEligibilityLoading(true);
+      try {
+        // 1. Check if user already reviewed this product
+        const revRef = doc(db, 'products', productId, 'reviews', currentUser.uid);
+        const revSnap = await getDoc(revRef);
+        if (!active) return;
+        if (revSnap.exists()) {
+          setAlreadyReviewed(true);
+        } else {
+          setAlreadyReviewed(false);
+        }
+
+        // 2. Check if user has a 'Delivered Successfully' order containing this product
+        const ordersQ = query(collection(db, 'orders'), where('userId', '==', currentUser.uid));
+        const ordersSnap = await getDocs(ordersQ);
+        if (!active) return;
+
+        const hasDelivered = ordersSnap.docs.some(d => {
+          const order = d.data();
+          if (order.status !== 'Delivered Successfully') return false;
+          const items = Array.isArray(order.items) ? order.items : [];
+          return items.some((item: any) => String(item.productId ?? item.id) === String(productId));
+        });
+
+        setIsBuyer(hasDelivered);
+      } catch (err) {
+        console.error('Error verifying review eligibility:', err);
+      } finally {
+        if (active) setEligibilityLoading(false);
+      }
+    };
+
+    checkEligibility();
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser, productId]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
@@ -26,17 +92,18 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
 
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'products', productId, 'reviews'), {
+      await setDoc(doc(db, 'products', productId, 'reviews', currentUser.uid), {
         userId: currentUser.uid,
         userName: currentUser.displayName || 'Anonymous User',
         userImage: currentUser.photoURL || null,
         rating,
         comment: comment.trim(),
-        createdAt: new Date().toISOString()
+        createdAt: serverTimestamp()
       });
       setComment('');
       setRating(5);
-      onReviewAdded(); // Refresh the list
+      setAlreadyReviewed(true);
+      onReviewAdded();
     } catch (error) {
       console.error("Error submitting review:", error);
       alert("Failed to post review. Please try again.");
@@ -74,12 +141,40 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
                 Sign in with Google
               </button>
             </div>
+          ) : eligibilityLoading ? (
+            <div className="py-8 flex justify-center items-center">
+              <Loader2 className="w-6 h-6 animate-spin text-[#C4A47C]" />
+            </div>
+          ) : alreadyReviewed ? (
+            <div className="text-center py-6 flex flex-col items-center animate-fade-in">
+              <div className="w-10 h-10 md:w-12 md:h-12 bg-green-100 rounded-full flex items-center justify-center mb-3">
+                <CheckCircle2 size={20} className="md:w-[24px] md:h-[24px] text-green-600" />
+              </div>
+              <p className="font-medium text-[12px] md:text-base text-charcoal">You've already reviewed this product</p>
+            </div>
+          ) : !isBuyer ? (
+            <div className="text-center py-6 flex flex-col items-center">
+              <p className="text-charcoal/60 text-[11px] md:text-sm">
+                Only verified buyers who have received this item can write a review.
+              </p>
+            </div>
           ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col gap-5 md:gap-6">
+            <form onSubmit={handleSubmit} className="flex flex-col gap-5 md:gap-6 animate-fade-in">
               <div className="flex items-center gap-3 mb-1 md:mb-2">
-                <img src={currentUser.photoURL || ''} alt="User" className="w-8 h-8 md:w-10 md:h-10 rounded-full border border-charcoal/10" />
+                {currentUser.photoURL ? (
+                  <img 
+                    src={currentUser.photoURL} 
+                    alt="User" 
+                    className="w-8 h-8 md:w-10 md:h-10 rounded-full border border-charcoal/10" 
+                    referrerPolicy="no-referrer" 
+                  />
+                ) : (
+                  <div className="w-8 h-8 md:w-10 md:h-10 rounded-full bg-charcoal/5 flex items-center justify-center text-charcoal/40 border border-charcoal/10">
+                    <UserCircle size={24} className="md:w-[28px] md:h-[28px]" />
+                  </div>
+                )}
                 <div>
-                  <p className="text-[12px] md:text-sm font-medium text-charcoal">{currentUser.displayName}</p>
+                  <p className="text-[12px] md:text-sm font-medium text-charcoal">{currentUser.displayName || 'Anonymous User'}</p>
                   <p className="text-[10px] md:text-xs text-charcoal/50">Posting publicly</p>
                 </div>
               </div>
@@ -160,7 +255,12 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
                   <div className="flex justify-between items-start mb-2 md:mb-3">
                     <div className="flex items-center gap-2 md:gap-3">
                       {review.userImage ? (
-                        <img src={review.userImage} alt={review.userName} className="w-8 h-8 md:w-10 md:h-10 rounded-full" />
+                        <img 
+                          src={review.userImage} 
+                          alt={review.userName} 
+                          className="w-8 h-8 md:w-10 md:h-10 rounded-full" 
+                          referrerPolicy="no-referrer" 
+                        />
                       ) : (
                         <div className="w-8 h-8 md:w-10 md:h-10 rounded-full bg-charcoal/5 flex items-center justify-center text-charcoal/40">
                           <UserCircle size={20} className="md:w-[24px] md:h-[24px]" />
@@ -169,7 +269,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
                       <div>
                         <p className="font-medium text-charcoal text-[12px] md:text-sm">{review.userName}</p>
                         <p className="text-[9px] md:text-[11px] text-charcoal/40 uppercase tracking-wider mt-0.5">
-                          {new Date(review.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
+                          {formatReviewDate(review.createdAt)}
                         </p>
                       </div>
                     </div>

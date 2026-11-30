@@ -102,7 +102,7 @@ const Navbar = () => {
           <div className="flex-[2] md:flex-1 flex justify-center">
             <Link to="/" className="flex items-center gap-2 md:gap-3">
               <img 
-                src="/Mock-Images/Loader Image.png" 
+                src="/Mock-Images/logo.webp" 
                 alt="Alangaram Logo" 
                 className={`transition-all duration-500 object-contain ${isScrolled ? 'w-6 md:w-8' : 'w-7 md:w-10'}`} 
               />

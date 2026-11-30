@@ -37,7 +37,7 @@ const Preloader = () => {
       {/* Loader Image */}
       <div className="mb-2 md:mb-4 overflow-hidden flex justify-center">
         <img 
-          src="/Mock-Images/Loader Image.png" 
+          src="/Mock-Images/logo.webp" 
           alt="Alangaram Loader" 
           className="w-32 md:w-44 h-auto object-contain opacity-0 animate-preloader-text"
         />
