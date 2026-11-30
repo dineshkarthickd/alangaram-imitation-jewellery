@@ -7,6 +7,46 @@ import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, Ar
 import { useNavigate, Link } from 'react-router-dom';
 import { parsePrice, formatPrice } from '../utils/price';
 
+const getOrderAgeMs = (order: any): number => {
+  const now = Date.now();
+  if (order?.createdAt?.toMillis) {
+    return now - order.createdAt.toMillis();
+  }
+  if (typeof order?.createdAt?.toDate === 'function') {
+    return now - order.createdAt.toDate().getTime();
+  }
+  if (order?.createdAt?.seconds) {
+    return now - order.createdAt.seconds * 1000;
+  }
+  if (order?.createdAt) {
+    const t = new Date(order.createdAt).getTime();
+    if (!isNaN(t)) return now - t;
+  }
+  return 0;
+};
+
+export const isPaymentNotCompleted = (order: any): boolean => {
+  if (!order) return false;
+  const isUnpaid = !order.transactionId;
+  const isPendingOrFailed = ['Pending Payment', 'Payment Cancelled', 'Payment Failed'].includes(order.status);
+  if (!isUnpaid || !isPendingOrFailed) return false;
+  return getOrderAgeMs(order) > 30 * 60 * 1000;
+};
+
+export const isExpiredUnpaidOrder = (order: any): boolean => {
+  if (!isPaymentNotCompleted(order)) return false;
+  return getOrderAgeMs(order) > 7 * 24 * 60 * 60 * 1000;
+};
+
+const getPaidDateStr = (order: any): string => {
+  if (order?.paidAt) {
+    const d = order.paidAt.toDate ? order.paidAt.toDate() : new Date(order.paidAt);
+    if (!isNaN(d.getTime())) return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+  const d = order?.createdAt?.toDate ? order.createdAt.toDate() : new Date(order?.createdAt);
+  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
 const MyOrders = () => {
   const { currentUser } = useAuth();
   const { addToCart } = useCart();
@@ -44,6 +84,7 @@ const MyOrders = () => {
         const fetchedOrders = snap.docs
           .map(doc => ({ id: doc.id, ...doc.data() } as any))
           .filter((order: any) => {
+            if (isExpiredUnpaidOrder(order)) return false;
             if (order.status === 'Pending Payment') {
               const hasAttempts = (Array.isArray(order.razorpayOrderIds) && order.razorpayOrderIds.length > 0) || Boolean(order.razorpayOrderId);
               return hasAttempts;
@@ -211,7 +252,17 @@ const MyOrders = () => {
             </div>
               {/* Status Timeline */}
               <div className="border border-charcoal/10 rounded-lg md:rounded-xl p-4 md:p-6 mb-6 md:mb-8 bg-white shadow-sm w-full min-w-0">
-                {['Cancelled', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'].includes(selectedItem.orderStatus) ? (
+                {isPaymentNotCompleted(selectedItem.originalOrder) ? (
+                  <div className="flex items-center gap-3 text-gray-700 bg-gray-100 p-4 rounded-lg border border-gray-200">
+                    <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center">
+                      <Clock size={16} className="text-gray-500" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-sm md:text-base">Payment not completed</p>
+                      <p className="text-xs md:text-sm text-gray-600">Payment was not completed within the allotted time.</p>
+                    </div>
+                  </div>
+                ) : ['Cancelled', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'].includes(selectedItem.orderStatus) ? (
                   <div className="flex items-center gap-3 text-red-600 bg-red-50 p-4 rounded-lg border border-red-200">
                     <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center">
                       <X size={16} />
@@ -270,7 +321,9 @@ const MyOrders = () => {
                       {selectedItem.orderStatus !== 'Delivered Successfully' && (
                         <div>
                           <p className="text-xs md:text-sm text-charcoal/60">Expected Delivery</p>
-                          <p className="font-semibold text-sm md:text-base text-charcoal">7 - 10 Days</p>
+                          <p className="font-semibold text-sm md:text-base text-charcoal">
+                            {selectedItem.customerInfo?.state === 'Tamil Nadu' ? '7–10 days' : 'depends on courier (usually 7–14 days)'}
+                          </p>
                         </div>
                       )}
                       
@@ -297,7 +350,7 @@ const MyOrders = () => {
               </div>
               {showDelivery && (
                 <div className="p-3 md:p-4 bg-[#FAF8F5] text-[11px] md:text-sm text-charcoal/80 leading-relaxed animate-fade-in w-full min-w-0">
-                  <p className="font-medium text-charcoal mb-1">Delivered to {selectedItem.customerInfo?.name?.toUpperCase() || 'CUSTOMER'}</p>
+                  <p className="font-medium text-charcoal mb-1">{selectedItem.orderStatus === 'Delivered Successfully' ? 'Delivered to' : 'Deliver to'} {selectedItem.customerInfo?.name?.toUpperCase() || 'CUSTOMER'}</p>
                   <p>{selectedItem.customerInfo?.address}</p>
                   <p>{selectedItem.customerInfo?.district}, {selectedItem.customerInfo?.state} - {selectedItem.customerInfo?.pincode}</p>
                   <p className="mt-1 md:mt-2 font-medium">{selectedItem.customerInfo?.phone}</p>
@@ -340,9 +393,11 @@ const MyOrders = () => {
                       <span>₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</span>
                     </div>
                     
-                    <p className="text-[10px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
-                      Paid by {selectedItem.originalOrder?.paymentMode === 'TEST' ? 'Test Mode' : 'UPI Transfer'}
-                    </p>
+                    {selectedItem.originalOrder?.transactionId ? (
+                      <p className="text-[10px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
+                        Paid by {selectedItem.originalOrder?.paymentMode === 'TEST' ? 'Test Mode' : 'UPI Transfer'}
+                      </p>
+                    ) : null}
                   </div>
                 );
               })()}
@@ -575,6 +630,7 @@ const MyOrders = () => {
                 const qty = Number(item.quantity) || 1;
                 const lineTotal = unitPrice * qty;
                 const orderTotal = item.originalOrder?.totalAmount ?? lineTotal;
+                const isUncompleted = isPaymentNotCompleted(item.originalOrder);
                 const isFailedOrCancelled = ['Cancelled', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'].includes(item.orderStatus);
                 const isPending = item.orderStatus === 'Pending Payment';
                 const isFinalOrFailed = ['Delivered Successfully', 'Cancelled', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'].includes(item.orderStatus);
@@ -586,30 +642,41 @@ const MyOrders = () => {
                       <p className="text-[10px] md:text-xs text-charcoal/50">Order Total: ₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</p>
                     </div>
                     <div className="text-right flex flex-col items-end min-w-0">
-                      {item.originalOrder?.trackingId && !isFailedOrCancelled && (
+                      {item.originalOrder?.trackingId && !isFailedOrCancelled && !isUncompleted && (
                         <div className="bg-[#fcfbf9] border border-[#e0d5c1] px-2 py-1 rounded mb-1 text-[10px] md:text-xs">
                           <span className="text-[#C4A47C] font-semibold">Tracking:</span> {item.originalOrder.trackingId}
                         </div>
                       )}
                       <div className="flex items-center justify-end gap-1 md:gap-1.5 text-[10px] md:text-xs font-medium">
-                        {getStatusIcon(item.orderStatus)}
-                        <span className={
-                          isFailedOrCancelled
-                            ? 'text-red-600'
-                            : isPending
-                            ? 'text-amber-600'
-                            : 'text-green-700'
-                        }>
-                          {isPending
-                            ? 'Payment being confirmed'
-                            : item.orderStatus === 'Order Confirmed'
-                            ? `Confirmed on ${item.orderDateStr}`
-                            : `${item.orderStatus} on ${item.orderDateStr}`}
-                        </span>
+                        {isUncompleted ? (
+                          <>
+                            <Clock size={14} className="text-gray-400" />
+                            <span className="text-gray-600 bg-gray-100 px-2 py-0.5 rounded border border-gray-200">
+                              Payment not completed
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            {getStatusIcon(item.orderStatus)}
+                            <span className={
+                              isFailedOrCancelled
+                                ? 'text-red-600'
+                                : isPending
+                                ? 'text-amber-600'
+                                : 'text-green-700'
+                            }>
+                              {isPending
+                                ? 'Payment being confirmed'
+                                : item.orderStatus === 'Order Confirmed'
+                                ? `Confirmed on ${getPaidDateStr(item.originalOrder)}`
+                                : `${item.orderStatus} on ${item.orderDateStr}`}
+                            </span>
+                          </>
+                        )}
                       </div>
-                      {!isFinalOrFailed && (
+                      {!isFinalOrFailed && !isUncompleted && (
                         <p className="text-[9px] md:text-[10px] text-[#C4A47C] font-semibold mt-1">
-                          Expected Delivery: 7 - 10 Days
+                          Expected Delivery: {item.customerInfo?.state === 'Tamil Nadu' ? '7–10 days' : 'depends on courier (usually 7–14 days)'}
                         </p>
                       )}
                     </div>

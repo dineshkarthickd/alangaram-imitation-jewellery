@@ -7,6 +7,32 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parsePrice, formatPrice } from '../../utils/price';
 
+const getOrderAgeMs = (order: any): number => {
+  const now = Date.now();
+  if (order?.createdAt?.toMillis) {
+    return now - order.createdAt.toMillis();
+  }
+  if (typeof order?.createdAt?.toDate === 'function') {
+    return now - order.createdAt.toDate().getTime();
+  }
+  if (order?.createdAt?.seconds) {
+    return now - order.createdAt.seconds * 1000;
+  }
+  if (order?.createdAt) {
+    const t = new Date(order.createdAt).getTime();
+    if (!isNaN(t)) return now - t;
+  }
+  return 0;
+};
+
+const isPaymentNotCompleted = (order: any): boolean => {
+  if (!order) return false;
+  const isUnpaid = !order.transactionId;
+  const isPendingOrFailed = ['Pending Payment', 'Payment Cancelled', 'Payment Failed'].includes(order.status);
+  if (!isUnpaid || !isPendingOrFailed) return false;
+  return getOrderAgeMs(order) > 30 * 60 * 1000;
+};
+
 const AdminManageOrders = () => {
   const { currentUser } = useAuth();
   const [adminOrders, setAdminOrders] = useState<any[]>([]);
@@ -404,10 +430,13 @@ const AdminManageOrders = () => {
 
   const getAdminStatusBadge = (order: any) => {
     const isPaid = Boolean(order.transactionId);
-    const status = order.status || '';
+    const isUncompleted = isPaymentNotCompleted(order);
+    const status = isUncompleted ? 'Payment not completed' : (order.status || '');
     let colorClass = 'text-gray-700 bg-gray-100 border-gray-200';
 
-    if (['Order Confirmed', 'Delivered Successfully'].includes(status)) {
+    if (isUncompleted) {
+      colorClass = 'text-gray-700 bg-gray-100 border-gray-200';
+    } else if (['Order Confirmed', 'Delivered Successfully'].includes(status)) {
       colorClass = 'text-green-700 bg-green-50 border-green-200';
     } else if (['Shipping', 'Ready to Deliver'].includes(status)) {
       colorClass = 'text-blue-700 bg-blue-50 border-blue-200';
@@ -452,6 +481,8 @@ const AdminManageOrders = () => {
       matchesStatus = Boolean(order.transactionId);
     } else if (statusFilter === 'Needs attention') {
       matchesStatus = needsAttention(order);
+    } else if (statusFilter === 'Payment not completed') {
+      matchesStatus = isPaymentNotCompleted(order);
     } else if (statusFilter !== 'All Orders') {
       matchesStatus = order.status === statusFilter;
     }
@@ -491,6 +522,7 @@ const AdminManageOrders = () => {
                   {[
                     "Paid only",
                     "Needs attention",
+                    "Payment not completed",
                     "All Orders",
                     "Pending Payment",
                     "Payment Cancelled",
