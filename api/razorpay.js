@@ -44,6 +44,10 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: `Order status is '${order.status}', cannot initiate payment` });
     }
 
+    if (order.customerInfo?.state === 'Overseas (Outside India)') {
+      return res.status(400).json({ error: 'Overseas orders must be placed via WhatsApp' });
+    }
+
     const items = Array.isArray(order.items) ? order.items : [];
     if (items.length === 0) {
       return res.status(400).json({ error: 'Order contains no items' });

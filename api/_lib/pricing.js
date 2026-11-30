@@ -10,6 +10,9 @@ export const SOUTH_INDIAN_STATES = [
 ];
 
 export function shippingFor(state) {
+  if (state === "Tamil Nadu") {
+    return 0;
+  }
   if (state === "Overseas (Outside India)") {
     return 0;
   }
