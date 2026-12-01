@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireUser } from './_lib/auth.js';
 import { sendTelegramIssueAlert } from './_lib/notify.js';
@@ -34,6 +35,7 @@ export default async function handler(req, res) {
 
   try {
     let shouldAlert = false;
+    let alertDetail = detail;
     let orderData = null;
 
     await adminDb.runTransaction(async (transaction) => {
@@ -57,8 +59,10 @@ export default async function handler(req, res) {
         return;
       }
       const updates = {};
+      const existingAlerts = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
 
       if (event === 'payment_failed') {
+        // Record only, send NO alert so a subsequent successful retry does not trigger contradictory alerts
         if (detail) {
           updates.failureReason = detail;
         }
@@ -67,16 +71,23 @@ export default async function handler(req, res) {
           updates.status = 'Payment Cancelled';
           orderData.status = 'Payment Cancelled';
         }
+        if (orderData.failureReason) {
+          alertDetail = detail
+            ? `${detail} (Last failure: ${orderData.failureReason})`
+            : orderData.failureReason;
+        }
+        if (!existingAlerts.includes(event)) {
+          updates.alertsSent = FieldValue.arrayUnion(event);
+          shouldAlert = true;
+        }
       } else if (event === 'verification_failed') {
         if (detail) {
           updates.verificationError = detail;
         }
-      }
-
-      if (!alertsSent.includes(event)) {
-        alertsSent.push(event);
-        updates.alertsSent = alertsSent;
-        shouldAlert = true;
+        if (!existingAlerts.includes(event)) {
+          updates.alertsSent = FieldValue.arrayUnion(event);
+          shouldAlert = true;
+        }
       }
 
       if (Object.keys(updates).length > 0) {
@@ -90,7 +101,7 @@ export default async function handler(req, res) {
 
     if (shouldAlert && orderData) {
       try {
-        await sendTelegramIssueAlert(orderData, event, detail);
+        await sendTelegramIssueAlert(orderData, event, alertDetail);
       } catch (alertErr) {
         console.error('Failed to send telegram issue alert in order-event:', alertErr);
       }

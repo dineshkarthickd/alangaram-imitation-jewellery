@@ -89,8 +89,20 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
       const expectedPaise = Math.round(Number(orderData.totalAmount) * 100);
       const paidPaiseNum = Number(paidAmountPaise);
       if (paidPaiseNum !== expectedPaise) {
+        const alertsSent = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
+        const shouldAlert = !alertsSent.includes('amount_mismatch');
+        transaction.update(orderRef, {
+          paymentMismatches: FieldValue.arrayUnion({
+            paymentId: razorpayPaymentId,
+            paidPaise: paidPaiseNum,
+            expectedPaise,
+            at: new Date().toISOString()
+          }),
+          alertsSent: FieldValue.arrayUnion('amount_mismatch')
+        });
         return {
           mismatch: true,
+          shouldAlert,
           order: { ...orderData, id: orderDoc.id },
           paymentId: razorpayPaymentId,
           paidPaise: paidPaiseNum,
@@ -169,19 +181,7 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
   });
 
   if (txResult.mismatch) {
-    const { order, paymentId, paidPaise, expectedPaise } = txResult;
-    const alertsSent = Array.isArray(order.alertsSent) ? order.alertsSent : [];
-    const shouldAlert = !alertsSent.includes('amount_mismatch');
-    const updatedAlerts = shouldAlert ? [...alertsSent, 'amount_mismatch'] : alertsSent;
-
-    await orderRef.update({
-      paymentMismatch: {
-        paymentId,
-        paidPaise,
-        expectedPaise
-      },
-      alertsSent: updatedAlerts
-    });
+    const { order, shouldAlert, paidPaise, expectedPaise } = txResult;
 
     if (shouldAlert) {
       const paidRupees = paidPaise / 100;

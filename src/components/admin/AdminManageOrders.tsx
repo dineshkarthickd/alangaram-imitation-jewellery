@@ -423,6 +423,7 @@ const AdminManageOrders = () => {
   const needsAttention = (order: any): boolean => {
     return Boolean(
       order.paymentMismatch ||
+      (Array.isArray(order.paymentMismatches) && order.paymentMismatches.length > 0) ||
       order.verificationError ||
       (Array.isArray(order.extraPayments) && order.extraPayments.length > 0) ||
       order.stockIssue
@@ -663,17 +664,26 @@ const AdminManageOrders = () => {
                 <span>Action Required: Order Needs Attention</span>
               </div>
 
-              {selectedAdminOrder.paymentMismatch && (
-                <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-1">
-                  <p className="font-semibold text-red-800">Payment Amount Mismatch:</p>
-                  <p>
-                    Paid: <span className="font-bold">₹{((selectedAdminOrder.paymentMismatch.paidPaise || 0) / 100).toLocaleString('en-IN')}</span> (Expected: <span className="font-bold">₹{((selectedAdminOrder.paymentMismatch.expectedPaise || 0) / 100).toLocaleString('en-IN')}</span>)
-                  </p>
-                  {selectedAdminOrder.paymentMismatch.paymentId && (
-                    <p className="text-xs text-charcoal/70">Payment ID: <span className="font-mono">{selectedAdminOrder.paymentMismatch.paymentId}</span></p>
-                  )}
-                </div>
-              )}
+              {(selectedAdminOrder.paymentMismatch || (Array.isArray(selectedAdminOrder.paymentMismatches) && selectedAdminOrder.paymentMismatches.length > 0)) && (() => {
+                const mismatches = Array.isArray(selectedAdminOrder.paymentMismatches) && selectedAdminOrder.paymentMismatches.length > 0
+                  ? selectedAdminOrder.paymentMismatches
+                  : [selectedAdminOrder.paymentMismatch];
+                return (
+                  <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-2">
+                    <p className="font-semibold text-red-800">Payment Amount Mismatch:</p>
+                    {mismatches.map((m: any, idx: number) => (
+                      <div key={idx} className="space-y-0.5 border-t first:border-t-0 border-red-100 pt-1 first:pt-0">
+                        <p>
+                          Paid: <span className="font-bold">₹{((m.paidPaise || 0) / 100).toLocaleString('en-IN')}</span> (Expected: <span className="font-bold">₹{((m.expectedPaise || 0) / 100).toLocaleString('en-IN')}</span>)
+                        </p>
+                        {m.paymentId && (
+                          <p className="text-xs text-charcoal/70">Payment ID: <span className="font-mono">{m.paymentId}</span></p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
 
               {selectedAdminOrder.verificationError && (
                 <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-1">

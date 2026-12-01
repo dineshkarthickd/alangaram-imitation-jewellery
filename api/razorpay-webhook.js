@@ -184,19 +184,10 @@ export default async function handler(req, res) {
         const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
         const orderDoc = await orderRef.get();
         if (orderDoc.exists) {
-          const orderData = { ...orderDoc.data(), id: orderDoc.id };
+          const orderData = orderDoc.data();
           if (orderData.status === 'Pending Payment') {
             const failReason = paymentEntity?.error_description || paymentEntity?.error_reason || 'Payment failed';
             await orderRef.update({ failureReason: failReason });
-            
-            // Check if alert already sent
-            const alertsSent = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
-            if (!alertsSent.includes('payment_failed')) {
-              await orderRef.update({
-                alertsSent: [...alertsSent, 'payment_failed']
-              });
-              await sendTelegramIssueAlert(orderData, 'payment_failed', failReason);
-            }
           }
         }
       } catch (failErr) {
