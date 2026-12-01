@@ -42,10 +42,14 @@ const Products = () => {
     fetchProducts();
   }, []);
 
+  useEffect(() => {
+    setSubCategoryFilter('All Types');
+    setVisibleCount(16);
+    setIsSubCategoryDropdownOpen(false);
+  }, [categoryParam]);
+
   const handleCategoryChange = (cat: string) => {
     setSearchParams(cat === 'all' ? {} : { category: cat });
-    setSubCategoryFilter('All Types'); // Reset subcategory when main category changes
-    setVisibleCount(16); // Reset pagination
   };
 
   const filteredProducts = products.filter(p => {
@@ -123,38 +127,40 @@ const Products = () => {
 
         {/* Custom Subcategory Dropdown */}
         <div 
-          className="relative z-40 w-[200px]"
-          tabIndex={0}
+          className="relative z-30 w-[200px]"
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node)) {
               setIsSubCategoryDropdownOpen(false);
             }
           }}
         >
-          <div 
+          <button 
+            type="button"
+            aria-expanded={isSubCategoryDropdownOpen}
             onClick={() => setIsSubCategoryDropdownOpen(!isSubCategoryDropdownOpen)}
-            className={`text-[10px] md:text-sm bg-white/60 backdrop-blur-md border ${isSubCategoryDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded-full px-4 py-2 md:py-2.5 outline-none cursor-pointer flex justify-between items-center transition-all hover:border-charcoal/40 shadow-sm`}
+            className={`w-full text-[10px] md:text-sm bg-white/60 backdrop-blur-md border ${isSubCategoryDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded-full px-4 py-2 md:py-2.5 outline-none cursor-pointer flex justify-between items-center transition-all hover:border-charcoal/40 shadow-sm`}
           >
             <span className="text-charcoal font-medium">
               {subCategoryFilter === 'All Types' ? 'Filter by Type' : subCategoryFilter}
             </span>
             <ChevronDown size={16} className={`text-charcoal/50 transition-transform ${isSubCategoryDropdownOpen ? 'rotate-180' : ''}`} />
-          </div>
+          </button>
           
           {isSubCategoryDropdownOpen && (
             <div className="absolute top-full left-0 right-0 mt-2 bg-white/95 backdrop-blur-xl border border-charcoal/10 rounded-xl shadow-xl overflow-hidden animate-fade-in origin-top">
               {['All Types', 'Chain', 'Necklace', 'Earrings', 'Bangle', 'Kolusu (payal)'].map(type => (
-                <div 
+                <button 
+                  type="button"
                   key={type} 
                   onClick={() => {
                     setSubCategoryFilter(type);
                     setVisibleCount(16);
                     setIsSubCategoryDropdownOpen(false);
                   }}
-                  className={`px-4 py-2.5 md:py-3 text-[10px] md:text-sm cursor-pointer transition-colors ${subCategoryFilter === type ? 'bg-[#C4A47C]/10 font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream'}`}
+                  className={`w-full text-left px-4 py-2.5 md:py-3 text-[10px] md:text-sm cursor-pointer transition-colors ${subCategoryFilter === type ? 'bg-[#C4A47C]/10 font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream'}`}
                 >
                   {type === 'All Types' ? 'All Types' : type}
-                </div>
+                </button>
               ))}
             </div>
           )}
