@@ -30,7 +30,14 @@ async function getGoogleCerts() {
     err.status = 503;
     throw err;
   }
-  const certs = await res.json();
+  let certs;
+  try {
+    certs = await res.json();
+  } catch (parseErr) {
+    const err = new Error(`Could not parse Firebase token certificates: ${parseErr.message}`);
+    err.status = 503;
+    throw err;
+  }
   const maxAge = Number((res.headers.get('cache-control') || '').match(/max-age=(\d+)/)?.[1]);
   certCache = {
     certs,
