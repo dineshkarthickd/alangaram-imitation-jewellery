@@ -186,15 +186,12 @@ const MyOrders = () => {
           item.orderId === orderQueryParam ||
           item.originalOrder?.id === orderQueryParam
       );
-      if (matched) {
-        setSelectedItem((prev: any) => {
-          if (prev?.uniqueKey === matched.uniqueKey) return prev;
-          loadReviewStatus(matched);
-          return matched;
-        });
+      if (matched && selectedItem?.uniqueKey !== matched.uniqueKey) {
+        setSelectedItem(matched);
+        loadReviewStatus(matched);
       }
     }
-  }, [orderQueryParam, allOrderItems, loadReviewStatus]);
+  }, [orderQueryParam, allOrderItems, selectedItem, loadReviewStatus]);
 
   const handleSubmitReview = async () => {
     if (!currentUser || !selectedItem || !reviewText.trim()) return;
@@ -233,7 +230,7 @@ const MyOrders = () => {
       <div key="detail-view" className="pt-24 md:pt-35 pb-16 md:pb-24 px-4 md:px-12 w-full max-w-[100vw] md:max-w-[1000px] mx-auto animate-page-fade min-h-[70vh] min-w-0 overflow-x-hidden">
         {/* Header */}
         <div className="flex items-center justify-between mb-6 md:mb-8">
-          <button onClick={() => setSearchParams({})} className="flex items-center gap-2 md:gap-3 text-charcoal font-medium hover:opacity-70 transition-opacity text-base md:text-lg">
+          <button onClick={() => setSearchParams({}, { replace: true })} className="flex items-center gap-2 md:gap-3 text-charcoal font-medium hover:opacity-70 transition-opacity text-base md:text-lg">
             <ArrowLeft size={20} className="md:w-[24px] md:h-[24px]" /> Order Details
           </button>
         </div>
