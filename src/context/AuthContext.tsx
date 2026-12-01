@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { 
   signInWithPopup,
   signOut as firebaseSignOut,
@@ -54,6 +54,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isWelcomeVisible, setIsWelcomeVisible] = useState(false);
   const [welcomeName, setWelcomeName] = useState("");
   const [isNewUser, setIsNewUser] = useState(false);
+  const welcomeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // Standard Popup Login - fixed by vercel.json COOP headers
   const signInWithGoogle = async () => {
@@ -75,10 +76,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const closeWelcome = () => {
+  const closeWelcome = useCallback(() => {
     setIsWelcomeVisible(false);
     setTimeout(() => setIsWelcomeMounted(false), 500);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isWelcomeMounted || !isWelcomeVisible) return;
+    welcomeButtonRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeWelcome();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isWelcomeMounted, isWelcomeVisible, closeWelcome]);
 
   const signOut = async () => {
     try {
@@ -154,6 +167,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       {!loading && children}
       {isWelcomeMounted && (
         <div 
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="welcome-modal-title"
           className={`fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4 transition-opacity duration-500 ease-in-out ${isWelcomeVisible ? 'opacity-100' : 'opacity-0'}`}
         >
           <div 
@@ -166,15 +182,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 className="w-full h-full object-contain p-3"
               />
             </div>
-            <h2 className="font-serif text-2xl md:text-3xl text-charcoal mb-2">
+            <h2 id="welcome-modal-title" className="font-serif text-2xl md:text-3xl text-charcoal mb-2">
               {isNewUser ? 'Welcome' : 'Welcome back'}, {welcomeName}!
             </h2>
             <p className="text-charcoal/70 text-[13px] md:text-sm mb-6 md:mb-8 font-light">
               {isNewUser 
-                ? "We are delighted to have you. Enjoy a seamless experience as your wishlist and cart are now safely synced to your account."
-                : "It is wonderful to see you again. Your wishlist and cart have been safely restored and are ready for you."}
+                ? "We are delighted to have you. Enjoy a seamless experience as your wishlist and cart are saved to your account."
+                : "It is wonderful to see you again. Your wishlist and cart are saved to your account and ready for you."}
             </p>
             <button 
+              ref={welcomeButtonRef}
               onClick={closeWelcome}
               className="btn-luxury btn-luxury-solid w-full py-2.5 md:py-3.5 text-xs md:text-sm"
             >
