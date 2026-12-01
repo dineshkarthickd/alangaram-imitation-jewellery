@@ -49,6 +49,62 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Overseas orders must be placed via WhatsApp' });
     }
 
+    const key_id = process.env.RAZORPAY_KEY_ID;
+    const key_secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!key_id || !key_secret) {
+      console.error("Razorpay API keys are missing in Environment Variables");
+      return res.status(500).json({ error: 'Payment service unavailable' });
+    }
+
+    // Check every ID in order.razorpayOrderIds (and order.razorpayOrderId) BEFORE item validation
+    // so a customer who has already paid always receives alreadyPaid even if products changed since.
+    const existingIds = new Set();
+    if (order.razorpayOrderId) existingIds.add(order.razorpayOrderId);
+    if (Array.isArray(order.razorpayOrderIds)) {
+      order.razorpayOrderIds.forEach(id => existingIds.add(id));
+    }
+
+    const authHeader = 'Basic ' + Buffer.from(key_id + ':' + key_secret).toString('base64');
+    const inspectedOrders = [];
+
+    for (const rzpId of existingIds) {
+      try {
+        const checkRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}`, {
+          headers: { 'Authorization': authHeader }
+        });
+        if (checkRes.ok) {
+          const checkData = await checkRes.json();
+          if (checkData.status === 'paid') {
+            const paymentsRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}/payments`, {
+              headers: { 'Authorization': authHeader }
+            });
+            if (paymentsRes.ok) {
+              const paymentsData = await paymentsRes.json();
+              const paymentList = Array.isArray(paymentsData.items) ? paymentsData.items : [];
+              const capturedPayment = paymentList.find(p => p.status === 'captured') || paymentList[0];
+              if (capturedPayment) {
+                await confirmOrder({
+                  firebaseOrderId: firebase_order_id,
+                  razorpayOrderId: rzpId,
+                  razorpayPaymentId: capturedPayment.id,
+                  paidAmountPaise: capturedPayment.amount,
+                  source: 'reconcile'
+                });
+                return res.status(200).json({
+                  alreadyPaid: true,
+                  orderId: order.orderId
+                });
+              }
+            }
+          } else {
+            inspectedOrders.push(checkData);
+          }
+        }
+      } catch (checkErr) {
+        console.warn('Failed to inspect existing Razorpay order:', checkErr.message);
+      }
+    }
+
     const items = Array.isArray(order.items) ? order.items : [];
     if (items.length === 0) {
       return res.status(400).json({ error: 'Order contains no items' });
@@ -128,60 +184,7 @@ export default async function handler(req, res) {
     const totalAmount = itemsSubtotal + shippingCost;
     const razorpayAmount = Math.round(totalAmount * 100); // paise
 
-    const key_id = process.env.RAZORPAY_KEY_ID;
-    const key_secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!key_id || !key_secret) {
-      console.error("Razorpay API keys are missing in Environment Variables");
-      return res.status(500).json({ error: 'Payment service unavailable' });
-    }
-
-    // Check every ID in order.razorpayOrderIds (and order.razorpayOrderId)
-    const existingIds = new Set();
-    if (order.razorpayOrderId) existingIds.add(order.razorpayOrderId);
-    if (Array.isArray(order.razorpayOrderIds)) {
-      order.razorpayOrderIds.forEach(id => existingIds.add(id));
-    }
-
-    const authHeader = 'Basic ' + Buffer.from(key_id + ':' + key_secret).toString('base64');
-    let reusableOrder = null;
-
-    for (const rzpId of existingIds) {
-      try {
-        const checkRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}`, {
-          headers: { 'Authorization': authHeader }
-        });
-        if (checkRes.ok) {
-          const checkData = await checkRes.json();
-          if (checkData.status === 'paid') {
-            const paymentsRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}/payments`, {
-              headers: { 'Authorization': authHeader }
-            });
-            if (paymentsRes.ok) {
-              const paymentsData = await paymentsRes.json();
-              const paymentList = Array.isArray(paymentsData.items) ? paymentsData.items : [];
-              const capturedPayment = paymentList.find(p => p.status === 'captured') || paymentList[0];
-              if (capturedPayment) {
-                await confirmOrder({
-                  firebaseOrderId: firebase_order_id,
-                  razorpayOrderId: rzpId,
-                  razorpayPaymentId: capturedPayment.id,
-                  paidAmountPaise: capturedPayment.amount,
-                  source: 'reconcile'
-                });
-                return res.status(200).json({
-                  alreadyPaid: true,
-                  orderId: order.orderId
-                });
-              }
-            }
-          } else if (checkData.amount === razorpayAmount && !reusableOrder) {
-            reusableOrder = checkData;
-          }
-        }
-      } catch (checkErr) {
-        console.warn('Failed to inspect existing Razorpay order:', checkErr.message);
-      }
-    }
+    const reusableOrder = inspectedOrders.find(d => d.amount === razorpayAmount) || null;
 
     if (reusableOrder) {
       await orderRef.update({
