@@ -194,9 +194,18 @@ export default async function handler(req, res) {
       const unitPrice = parseAmount(prodData.finalPrice);
       itemsSubtotal += unitPrice * lineQty;
       const cleanFinalPrice = String(prodData.finalPrice ?? '').replace(/^₹\s*/, '');
+      const availableSizes = Array.isArray(prodData.sizes) ? prodData.sizes : [];
+      const validatedSize = availableSizes.length > 0 && typeof item.size === 'string' && availableSizes.includes(item.size)
+        ? item.size
+        : null;
       return {
-        ...item,
-        price: `₹ ${cleanFinalPrice}`
+        id: item.id ?? docId,
+        productId: docId,
+        name: String(prodData.name || 'Item'),
+        image: String(prodData.images?.[0] || prodData.image || ''),
+        price: `₹ ${cleanFinalPrice}`,
+        quantity: lineQty,
+        ...(validatedSize ? { size: validatedSize } : {})
       };
     });
 
