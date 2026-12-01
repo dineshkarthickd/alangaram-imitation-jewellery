@@ -239,31 +239,65 @@ const Checkout = () => {
     let stockError = null;
 
     try {
+      if (cartItems.length === 0 || cartItems.length > 50) {
+        setOrderError(cartItems.length > 50 ? 'Order cannot exceed 50 items.' : 'Your cart is empty.');
+        setLoading(false);
+        return;
+      }
+
       // Group quantities per product doc ID before comparing with stock
       const groupedQtys = new Map<string, number>();
       for (const item of cartItems) {
+        if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 20) {
+          stockError = `Quantity for ${item.name || 'product'} must be between 1 and 20.`;
+          break;
+        }
         const rawDocId = (item as any).productId ?? item.id;
         const docId = String(rawDocId);
         groupedQtys.set(docId, (groupedQtys.get(docId) || 0) + item.quantity);
       }
 
       const productDocs = new Map<string, any>();
-      for (const [docId, totalQty] of groupedQtys.entries()) {
-        const productRef = doc(db, 'products', docId);
-        const snap = await getDoc(productRef);
-        
-        if (!snap.exists()) {
-          stockError = `A product in your cart no longer exists.`;
-          break;
+      if (!stockError) {
+        for (const [docId, totalQty] of groupedQtys.entries()) {
+          const productRef = doc(db, 'products', docId);
+          const snap = await getDoc(productRef);
+          
+          if (!snap.exists()) {
+            stockError = `A product in your cart no longer exists.`;
+            break;
+          }
+          
+          const productData = snap.data();
+          if (productData.archived === true) {
+            stockError = `${productData.name || 'Product'} is no longer available.`;
+            break;
+          }
+          if (productData.stock < totalQty) {
+            stockError = `Sorry, ${productData.name || 'product'} only has ${productData.stock} in stock. You requested ${totalQty} across selected items.`;
+            break;
+          }
+          
+          productDocs.set(docId, productData);
         }
-        
-        const productData = snap.data();
-        if (productData.stock < totalQty) {
-          stockError = `Sorry, ${productData.name || 'product'} only has ${productData.stock} in stock. You requested ${totalQty} across selected items.`;
-          break;
+      }
+
+      if (!stockError) {
+        for (const item of cartItems) {
+          const docId = String((item as any).productId ?? item.id);
+          const productData = productDocs.get(docId);
+          const availableSizes = Array.isArray(productData?.sizes) ? productData.sizes : [];
+          if (availableSizes.length > 0) {
+            if (!item.size) {
+              stockError = `Size selection is required for ${productData.name || item.name}.`;
+              break;
+            }
+            if (!availableSizes.includes(item.size)) {
+              stockError = `Size ${item.size} is no longer available for ${productData.name || item.name}.`;
+              break;
+            }
+          }
         }
-        
-        productDocs.set(docId, productData);
       }
 
       if (stockError) {

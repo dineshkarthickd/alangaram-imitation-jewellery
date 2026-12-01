@@ -32,6 +32,8 @@ const Cart = () => {
             const snap = await getDoc(doc(db, 'products', prodId));
             if (snap.exists()) {
               liveMap[prodId] = snap.data();
+            } else {
+              liveMap[prodId] = { __deleted: true };
             }
           } catch (err) {
             console.error(`Failed to fetch live product ${prodId}:`, err);
@@ -47,9 +49,10 @@ const Cart = () => {
     return () => { isMounted = false; };
   }, [productIdsKey]);
 
-  const hasUnavailableItems = cartItems.some(
-    item => liveProducts[String(item.productId || item.id)]?.archived === true
-  );
+  const hasUnavailableItems = cartItems.some(item => {
+    const live = liveProducts[String(item.productId || item.id)];
+    return live?.archived === true || live?.__deleted === true;
+  });
 
   if (cartItems.length === 0) {
     return (
@@ -80,7 +83,9 @@ const Cart = () => {
           <div className="space-y-6 md:space-y-8">
             {cartItems.map(item => {
               const live = liveProducts[String(item.productId || item.id)];
-              const isArchived = live?.archived === true;
+              const isUnavailable = live?.archived === true || live?.__deleted === true;
+              const effectiveStock = live?.stock !== undefined && !live?.__deleted ? Number(live.stock) : item.stock;
+              const maxQty = effectiveStock != null ? Math.min(effectiveStock, 20) : 20;
               return (
               <div key={item.id} className="flex gap-4 md:gap-6 py-4 md:py-6 border-b border-charcoal/10 group min-w-0">
                 {/* Item Image */}
@@ -101,7 +106,7 @@ const Cart = () => {
                         </p>
                       )}
                       <p className="text-[#C4A47C] font-medium text-[13px] md:text-base">₹ {formatPrice(item.price)}</p>
-                      {isArchived && (
+                      {isUnavailable && (
                         <p className="mt-1.5 inline-block bg-red-900/90 text-white text-[10px] font-bold tracking-[0.15em] px-2 py-0.5 uppercase rounded-sm">
                           No longer available
                         </p>
@@ -121,7 +126,7 @@ const Cart = () => {
                     <div className="flex items-center border border-charcoal/20 rounded-full px-1 md:px-2">
                       <button 
                         type="button"
-                        onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                        onClick={() => updateQuantity(item.id, item.quantity - 1, effectiveStock)}
                         aria-label="Decrease quantity"
                         className="text-charcoal/60 hover:text-charcoal min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors"
                       >
@@ -130,11 +135,11 @@ const Cart = () => {
                       <span className="w-6 md:w-8 text-center text-xs md:text-sm font-medium text-charcoal">{item.quantity}</span>
                       <button 
                         type="button"
-                        onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                        onClick={() => updateQuantity(item.id, item.quantity + 1, effectiveStock)}
                         aria-label="Increase quantity"
-                        disabled={isArchived || (item.stock != null && item.quantity >= item.stock)}
-                        className={`text-charcoal/60 hover:text-charcoal min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors ${(isArchived || (item.stock != null && item.quantity >= item.stock)) ? 'opacity-30 cursor-not-allowed' : ''}`}
-                        title={isArchived ? 'No longer available' : (item.stock != null && item.quantity >= item.stock ? `Only ${item.stock} in stock` : undefined)}
+                        disabled={isUnavailable || item.quantity >= maxQty}
+                        className={`text-charcoal/60 hover:text-charcoal min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors ${(isUnavailable || item.quantity >= maxQty) ? 'opacity-30 cursor-not-allowed' : ''}`}
+                        title={isUnavailable ? 'No longer available' : (item.quantity >= maxQty ? (effectiveStock != null && effectiveStock < 20 ? `Only ${effectiveStock} in stock` : 'Maximum 20 per item') : undefined)}
                       >
                         <Plus size={12} className="md:w-[14px] md:h-[14px]" />
                       </button>
