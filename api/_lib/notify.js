@@ -145,13 +145,16 @@ export async function sendTelegramOrderAlert(order) {
   const totalAmount = Number(order.totalAmount) || 0;
   const productPrice = Math.max(0, totalAmount - shippingCost);
 
-  const message = `🚨 <b>NEW ORDER RECEIVED!</b> 🚨
+  const stockIssueLine = order.stockIssue ? '\n⚠️ <b>STOCK ISSUE: oversold, check stock</b>\n' : '';
+
+  const message = `🚨 <b>NEW ORDER RECEIVED!</b> 🚨${stockIssueLine}
     
 <b>Order ID:</b> ${escapeTelegramHtml(order.orderId || 'N/A')}
 <b>Customer:</b> ${escapeTelegramHtml(cInfo.name || 'N/A')}
 <b>Mobile Number:</b> ${escapeTelegramHtml(cInfo.phone || 'N/A')}
 <b>Email:</b> ${escapeTelegramHtml(cInfo.email || 'N/A')}
 <b>Address:</b> ${escapeTelegramHtml(cInfo.address || 'N/A')}
+<b>District:</b> ${escapeTelegramHtml(cInfo.district || 'N/A')}
 <b>State:</b> ${escapeTelegramHtml(cInfo.state || 'N/A')}
 <b>Pincode:</b> ${escapeTelegramHtml(cInfo.pincode || 'N/A')}
 <b>Product Price:</b> ₹${productPrice}
