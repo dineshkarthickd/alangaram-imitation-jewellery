@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -31,21 +31,37 @@ const SOUTH_INDIAN_STATES = [
   "Kerala", "Lakshadweep", "Puducherry", "Tamil Nadu", "Telangana"
 ];
 
+const CONFIRMED_OR_LATER_STATUSES = [
+  'Order Confirmed',
+  'Shipping',
+  'Ready to Deliver',
+  'Delivered Successfully'
+];
+
+const readSessionJson = (key: string) => {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
 const Checkout = () => {
   const { cartItems, cartTotal, clearCart, updateItemPrice } = useCart();
   const { currentUser, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
 
+  const initialPending = readSessionJson('alangaram_verification_pending');
   const [loading, setLoading] = useState(false);
   const [paymentInProgress, setPaymentInProgress] = useState(false);
-  const [verificationPending, setVerificationPending] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem('alangaram_verification_pending');
-      return !!saved;
-    } catch {
-      return false;
-    }
-  });
+  const [verificationPending, setVerificationPending] = useState(
+    Boolean(initialPending?.firebaseOrderId)
+  );
+  const [checkingPending, setCheckingPending] = useState(false);
+  const [pendingFirebaseOrderId, setPendingFirebaseOrderId] = useState<string>(
+    initialPending?.firebaseOrderId || ''
+  );
   const [fetchingSettings, setFetchingSettings] = useState(true);
   
   const [formData, setFormData] = useState({
@@ -59,7 +75,7 @@ const Checkout = () => {
   });
 
   const [orderSuccess, setOrderSuccess] = useState(false);
-  const [placedOrderId, setPlacedOrderId] = useState('');
+  const [placedOrderId, setPlacedOrderId] = useState<string>(initialPending?.orderId || '');
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [orderError, setOrderError] = useState<string | null>(null);
   const [isStateDropdownOpen, setIsStateDropdownOpen] = useState(false);
@@ -77,24 +93,7 @@ const Checkout = () => {
     }
   }, [currentUser]);
 
-  // Redirect to cart if empty
-  useEffect(() => {
-    if (cartItems.length === 0 && !orderSuccess) {
-      navigate('/cart');
-    }
-  }, [cartItems, navigate, orderSuccess]);
-
-  useEffect(() => {
-    setFetchingSettings(false);
-  }, []);
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-    setFormErrors(prev => ({ ...prev, [e.target.name]: '' }));
-    setOrderError(null);
-  };
-
-  const fireSuccessConfetti = () => {
+  const fireSuccessConfetti = useCallback(() => {
     const duration = 3000;
     const end = Date.now() + duration;
 
@@ -119,6 +118,92 @@ const Checkout = () => {
       }
     };
     frame();
+  }, []);
+
+  const checkPendingOrderStatus = useCallback(async () => {
+    if (!currentUser) return;
+    setCheckingPending(true);
+    try {
+      const verPending = readSessionJson('alangaram_verification_pending');
+      if (verPending) {
+        if (!verPending.firebaseOrderId || (verPending.uid && verPending.uid !== currentUser.uid)) {
+          try { sessionStorage.removeItem('alangaram_verification_pending'); } catch {}
+          setVerificationPending(false);
+        } else {
+          const snap = await getDoc(doc(db, 'orders', verPending.firebaseOrderId));
+          if (!snap.exists() || snap.data().userId !== currentUser.uid) {
+            try { sessionStorage.removeItem('alangaram_verification_pending'); } catch {}
+            setVerificationPending(false);
+          } else {
+            const ord = snap.data();
+            const resolvedOrderId = ord.orderId || verPending.orderId || '';
+            if (ord.transactionId || CONFIRMED_OR_LATER_STATUSES.includes(ord.status)) {
+              try {
+                sessionStorage.removeItem('alangaram_verification_pending');
+                sessionStorage.removeItem('alangaram_pending_order');
+              } catch {}
+              clearCart();
+              setPlacedOrderId(resolvedOrderId);
+              setVerificationPending(false);
+              setOrderSuccess(true);
+              fireSuccessConfetti();
+              return;
+            } else {
+              setPlacedOrderId(resolvedOrderId);
+              setPendingFirebaseOrderId(verPending.firebaseOrderId);
+              setVerificationPending(true);
+              return;
+            }
+          }
+        }
+      }
+
+      const cachedPending = readSessionJson('alangaram_pending_order');
+      if (cachedPending?.firebaseOrderId) {
+        const snap = await getDoc(doc(db, 'orders', cachedPending.firebaseOrderId));
+        if (!snap.exists() || snap.data().userId !== currentUser.uid) {
+          try { sessionStorage.removeItem('alangaram_pending_order'); } catch {}
+        } else {
+          const ord = snap.data();
+          if (ord.transactionId || CONFIRMED_OR_LATER_STATUSES.includes(ord.status)) {
+            try {
+              sessionStorage.removeItem('alangaram_pending_order');
+              sessionStorage.removeItem('alangaram_verification_pending');
+            } catch {}
+            clearCart();
+            setPlacedOrderId(ord.orderId || cachedPending.orderId || '');
+            setVerificationPending(false);
+            setOrderSuccess(true);
+            fireSuccessConfetti();
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Failed checking pending order status:', err);
+    } finally {
+      setCheckingPending(false);
+    }
+  }, [currentUser, clearCart, fireSuccessConfetti]);
+
+  useEffect(() => {
+    checkPendingOrderStatus();
+  }, [checkPendingOrderStatus]);
+
+  // Redirect to cart if empty
+  useEffect(() => {
+    if (cartItems.length === 0 && !orderSuccess && !verificationPending) {
+      navigate('/cart');
+    }
+  }, [cartItems, navigate, orderSuccess, verificationPending]);
+
+  useEffect(() => {
+    setFetchingSettings(false);
+  }, []);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+    setFormData({ ...formData, [e.target.name]: e.target.value });
+    setFormErrors(prev => ({ ...prev, [e.target.name]: '' }));
+    setOrderError(null);
   };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
@@ -398,6 +483,22 @@ const Checkout = () => {
             }
           };
 
+          const markVerificationPending = (fOrderId: string, ordId: string, errorMsg: string) => {
+            reportOrderEvent(fOrderId, 'verification_failed', errorMsg);
+            clearCart();
+            try {
+              sessionStorage.setItem('alangaram_verification_pending', JSON.stringify({
+                firebaseOrderId: fOrderId,
+                orderId: ordId,
+                uid: currentUser.uid,
+                ts: Date.now()
+              }));
+            } catch {}
+            setPendingFirebaseOrderId(fOrderId);
+            setPlacedOrderId(ordId);
+            setVerificationPending(true);
+          };
+
           const options = {
             key: razorpayKey,
             amount: data.amount,
@@ -439,21 +540,13 @@ const Checkout = () => {
                   fireSuccessConfetti();
                 } else {
                   const errorMsg = verifyData.error || "Payment verification failed! Please contact support.";
-                  reportOrderEvent(firebaseOrderId, 'verification_failed', errorMsg);
-                  try {
-                    sessionStorage.setItem('alangaram_verification_pending', JSON.stringify({ firebaseOrderId }));
-                  } catch {}
-                  setVerificationPending(true);
+                  markVerificationPending(firebaseOrderId, orderId, errorMsg);
                   console.error("Verification failed:", verifyData);
                 }
               } catch (e: any) {
                 console.error("Failed to verify payment:", e);
                 const errorMsg = e?.message || "Network error during payment verification.";
-                reportOrderEvent(firebaseOrderId, 'verification_failed', errorMsg);
-                try {
-                  sessionStorage.setItem('alangaram_verification_pending', JSON.stringify({ firebaseOrderId }));
-                } catch {}
-                setVerificationPending(true);
+                markVerificationPending(firebaseOrderId, orderId, errorMsg);
               } finally {
                 setPaymentInProgress(false);
               }
@@ -578,6 +671,9 @@ const Checkout = () => {
 
   // PENDING CONFIRMATION POPUP (e.g. verification failed or timeout after payment)
   if (verificationPending) {
+    const waText = placedOrderId
+      ? `Hi Alangaram! My payment was deducted for Order ID ${placedOrderId}, and verification is still pending. Please check.`
+      : 'Hi Alangaram! My payment was deducted and order verification is still pending. Please check.';
     return (
       <div className="pt-24 md:pt-32 pb-16 md:pb-24 px-4 md:px-6 min-h-[70vh] flex flex-col items-center justify-center w-full max-w-[100vw] overflow-hidden min-w-0">
         <div className="w-16 h-16 md:w-20 md:h-20 bg-amber-50 rounded-full flex items-center justify-center mb-4 md:mb-6 shadow-sm border border-amber-100">
@@ -585,17 +681,43 @@ const Checkout = () => {
         </div>
         <h1 className="font-serif text-2xl md:text-4xl text-charcoal mb-2 text-center">Confirmation in Progress</h1>
         <p className="text-charcoal/70 mb-4 md:mb-6 text-center max-w-md text-[12px] md:text-base leading-relaxed">
-          Payment received, confirmation is in progress. Your order ID is <span className="font-semibold text-charcoal font-mono">{placedOrderId}</span>. Please don't pay again; we'll confirm shortly.
+          Payment received, confirmation is in progress.
+          {placedOrderId ? (
+            <> Your order ID is <span className="font-semibold text-charcoal font-mono">{placedOrderId}</span>.</>
+          ) : null}{' '}
+          Please don&apos;t pay again; we&apos;ll confirm shortly.
         </p>
-        <div className="bg-cream/50 px-4 py-2 md:px-6 md:py-3 rounded-md border border-charcoal/5 mb-6 md:mb-8">
-          <p className="font-mono text-[10px] md:text-sm tracking-wider text-charcoal/70">Order ID: {placedOrderId}</p>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-3">
-          <button onClick={() => navigate('/my-orders')} className="btn-luxury px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm">
+        {placedOrderId && (
+          <div className="bg-cream/50 px-4 py-2 md:px-6 md:py-3 rounded-md border border-charcoal/5 mb-6 md:mb-8">
+            <p className="font-mono text-[10px] md:text-sm tracking-wider text-charcoal/70">Order ID: {placedOrderId}</p>
+          </div>
+        )}
+        <div className="flex flex-col sm:flex-row flex-wrap justify-center gap-3">
+          {pendingFirebaseOrderId && (
+            <button
+              type="button"
+              onClick={checkPendingOrderStatus}
+              disabled={checkingPending}
+              className="btn-luxury btn-luxury-solid px-6 md:px-8 py-2.5 md:py-3 text-[11px] md:text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              {checkingPending && <Loader2 size={14} className="animate-spin" />}
+              Check again
+            </button>
+          )}
+          <a
+            href={`https://wa.me/916374292001?text=${encodeURIComponent(waText)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-6 md:px-8 py-2.5 md:py-3 text-[11px] md:text-sm bg-[#25D366] text-white hover:bg-[#128C7E] rounded-full font-medium transition-colors text-center"
+          >
+            Contact us on WhatsApp
+          </a>
+          <button
+            type="button"
+            onClick={() => navigate('/my-orders')}
+            className="btn-luxury px-6 md:px-8 py-2.5 md:py-3 text-[11px] md:text-sm"
+          >
             View My Orders
-          </button>
-          <button onClick={() => navigate('/')} className="px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm bg-charcoal/5 hover:bg-charcoal/10 text-charcoal rounded-md transition-colors">
-            Continue Shopping
           </button>
         </div>
       </div>
