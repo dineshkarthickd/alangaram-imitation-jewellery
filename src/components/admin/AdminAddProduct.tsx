@@ -42,7 +42,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
       const initStock = Number(editingProduct.stock);
       loadedStockRef.current = Number.isFinite(initStock) ? initStock : 0;
       setFormData({
-        productId: editingProduct.productId.replace('#', ''),
+        productId: String(editingProduct.productId ?? '').replace('#', ''),
         name: editingProduct.name,
         price: String(editingProduct.basePrice),
         hasOffer: editingProduct.hasOffer,
@@ -50,12 +50,13 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
         category: editingProduct.category,
         subcategories: editingProduct.subcategories || [],
         sizes: editingProduct.sizes || [],
-        stock: String(editingProduct.stock),
-        description: editingProduct.description
+        stock: String(Number(editingProduct.stock) || 0),
+        description: editingProduct.description ?? ''
       });
-      setMainPreview(editingProduct.images[0]);
-      if (editingProduct.images.length > 1) {
-        setModelPreview(editingProduct.images[1]);
+      const imgs = Array.isArray(editingProduct.images) ? editingProduct.images : [];
+      setMainPreview(imgs[0] || null);
+      if (imgs.length > 1) {
+        setModelPreview(imgs[1]);
       } else {
         setModelPreview(null);
       }
@@ -133,6 +134,8 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
       errors.productId = "Product ID is required";
     } else if (!isUnchangedEditSku && !/^\d+$/.test(cleanSku)) {
       errors.productId = "Product ID (SKU) must contain only digits";
+    } else if (!isUnchangedEditSku && /^0\d/.test(cleanSku)) {
+      errors.productId = "Product ID must not start with 0";
     }
     if (!cleanName) errors.name = "Product Name is required";
     
@@ -189,6 +192,11 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
       if (formData.hasOffer && formData.offerPercentage) {
         const discount = basePrice * (Number(formData.offerPercentage) / 100);
         finalPrice = Math.round(basePrice - discount);
+      }
+      if (finalPrice < 1) {
+        setFormErrors({ offerPercentage: 'Final price after offer must be at least ₹1' });
+        setLoading(false);
+        return;
       }
 
       // 4. Save or Update in Firestore
@@ -411,7 +419,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
         {/* Stock & Category */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 min-w-0">
           <div className="min-w-0">
-            <label className="block text-[10px] md:text-sm uppercase tracking-wider text-charcoal/70 mb-2">Initial Stock Quantity</label>
+            <label className="block text-[10px] md:text-sm uppercase tracking-wider text-charcoal/70 mb-2">{editingProduct ? 'Stock Quantity' : 'Initial Stock Quantity'}</label>
             <input 
               type="number" placeholder="e.g. 10" min="0"
               className={`w-full bg-transparent border-b py-2 md:py-3 outline-none transition-colors text-[10px] md:text-sm ${formErrors.stock ? 'border-red-500' : 'border-charcoal/20 focus:border-[#C4A47C]'}`}

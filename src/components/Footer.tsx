@@ -34,10 +34,10 @@ const Footer = () => {
               <rect width="20" height="16" x="2" y="4" rx="2"/>
               <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
             </svg>
-            <a href="mailto:alangaramimitationjewellery@gmail.com" className="text-[10px] md:text-[14px] font-sans tracking-wide break-all text-center md:text-left hover:text-charcoal transition-colors">alangaramimitationjewellery@gmail.com</a>
+            <a href="mailto:alangaramimitationjewellery@gmail.com" className="text-[11px] md:text-[14px] font-sans tracking-wide break-all text-center md:text-left hover:text-charcoal transition-colors">alangaramimitationjewellery@gmail.com</a>
           </div>
 
-          <div className="mt-2 flex items-center justify-center md:justify-start gap-2 text-charcoal/80 text-[10px] md:text-[13px] font-sans">
+          <div className="mt-2 flex items-center justify-center md:justify-start gap-2 text-charcoal/80 text-[11px] md:text-[13px] font-sans">
             <a href="tel:+916374292001" className="hover:text-charcoal transition-colors">+91 63742 92001</a>
           </div>
 
@@ -88,7 +88,7 @@ const Footer = () => {
       </div>
       
       {/* COPYRIGHT */}
-      <div className="text-center text-[9px] md:text-[13px] tracking-wide text-charcoal/80 pt-4 md:pt-8 border-t border-charcoal/10 flex flex-col md:block gap-0.5 md:gap-1">
+      <div className="text-center text-[11px] md:text-[13px] tracking-wide text-charcoal/80 pt-4 md:pt-8 border-t border-charcoal/10 flex flex-col md:block gap-0.5 md:gap-1">
         <span>© {new Date().getFullYear()} Alangaram Imitation Jewellery. All rights reserved.</span>
         <span className="hidden md:inline"> | </span>
         <span>Developed by <a href="https://portfolio-dinesh-karthick.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-charcoal hover:text-black transition-colors underline decoration-charcoal/40 underline-offset-2 font-medium">Dinesh Karthick Durgadas</a></span>

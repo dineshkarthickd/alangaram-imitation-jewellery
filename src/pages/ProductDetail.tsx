@@ -169,12 +169,12 @@ const ProductDetail = () => {
                     className="w-full h-full object-contain mix-blend-multiply"
                   />
                   {!hasStock && (
-                    <div className="absolute top-3 left-3 bg-red-900/90 text-white text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
+                    <div className="absolute top-3 left-3 bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
                       OUT OF STOCK
                     </div>
                   )}
                   {hasStock && product.hasOffer && (
-                    <div className="absolute top-3 left-3 bg-[#C4A47C] text-white text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm bg-opacity-90">
+                    <div className="absolute top-3 left-3 bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
                       {product.offerPercentage}% OFF
                     </div>
                   )}
@@ -212,12 +212,12 @@ const ProductDetail = () => {
             <div className="relative aspect-[3/4] rounded-xl overflow-hidden shadow-sm bg-[#FAF8F5]">
               {selectedImage && <ImageMagnifier src={selectedImage} alt={product.name} />}
               {!hasStock && (
-                <div className="absolute top-4 left-4 bg-red-900/90 text-white text-[10px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
+                <div className="absolute top-4 left-4 bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
                   OUT OF STOCK
                 </div>
               )}
               {hasStock && product.hasOffer && (
-                <div className="absolute top-4 left-4 bg-[#C4A47C] text-white text-[10px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm bg-opacity-90">
+                <div className="absolute top-4 left-4 bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
                   {product.offerPercentage}% OFF
                 </div>
               )}
@@ -242,7 +242,7 @@ const ProductDetail = () => {
                   return <Star key={i} size={16} className={`w-[12px] h-[12px] md:w-[16px] md:h-[16px] ${i < Math.round(avg) ? 'text-[#C4A47C] fill-[#C4A47C]' : 'text-charcoal/20'}`} />
                 })}
               </div>
-              <span className="text-[11px] md:text-sm text-charcoal/60">({reviews.length} reviews)</span>
+              <span className="text-[11px] md:text-sm text-charcoal/60">({reviews.length} {reviews.length === 1 ? 'review' : 'reviews'})</span>
             </div>
           )}
 
@@ -417,12 +417,12 @@ const ProductDetail = () => {
                   {/* Tags */}
                   <div className="absolute top-2 right-2 flex flex-col gap-1 items-end pointer-events-none z-10">
                     {!relHasStock && (
-                      <div className="bg-red-900/90 text-white text-[7px] md:text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm">
+                      <div className="bg-red-900/90 text-white text-[11px] md:text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm">
                         OUT OF STOCK
                       </div>
                     )}
                     {relHasStock && relProduct.hasOffer && (
-                      <div className="bg-[#C4A47C] text-white text-[7px] md:text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm">
+                      <div className="bg-[#C4A47C] text-white text-[11px] md:text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm">
                         {relProduct.offerPercentage}% OFF
                       </div>
                     )}

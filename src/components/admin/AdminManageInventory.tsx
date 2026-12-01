@@ -236,7 +236,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
         </div>
         </div>
         <div className="text-[11px] md:text-sm font-medium text-charcoal/70 bg-white px-4 py-2 rounded-lg border border-charcoal/10 shadow-sm whitespace-nowrap self-start md:self-auto">
-          Total Products: <span className="text-[#C4A47C] font-bold text-[12px] md:text-base">{displayedProducts.length}</span>
+          Showing: <span className="text-[#C4A47C] font-bold text-[12px] md:text-base">{displayedProducts.length}</span>
         </div>
       </div>
 

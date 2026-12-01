@@ -60,7 +60,7 @@ const Preloader = () => {
       
       {/* Subtext with Staggered Reveal Animation */}
       <div className="overflow-hidden">
-        <p className="text-[9px] md:text-[12px] font-sans tracking-[0.3em] md:tracking-[0.4em] text-[#C4A47C] uppercase opacity-0 animate-preloader-subtext text-center">
+        <p className="text-[11px] md:text-[12px] font-sans tracking-[0.3em] md:tracking-[0.4em] text-[#C4A47C] uppercase opacity-0 animate-preloader-subtext text-center">
           Imitation Jewellery
         </p>
       </div>

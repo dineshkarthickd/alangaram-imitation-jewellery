@@ -54,9 +54,9 @@ const RouteTitle = () => {
       document.head.appendChild(canonical);
     }
     const category = pathname === '/products'
-      ? new URLSearchParams(search).get('category')?.trim()
+      ? (new URLSearchParams(search).get('category')?.trim().toLowerCase() || '')
       : '';
-    canonical.href = category
+    canonical.href = category && category !== 'all'
       ? `${SITE_ORIGIN}/products?category=${encodeURIComponent(category)}`
       : `${SITE_ORIGIN}${pathname}`;
 

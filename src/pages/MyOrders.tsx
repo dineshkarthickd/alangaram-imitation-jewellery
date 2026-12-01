@@ -14,10 +14,10 @@ export { isPaymentNotCompleted, isExpiredUnpaidOrder };
 const getPaidDateStr = (order: any): string => {
   if (order?.paidAt) {
     const d = order.paidAt.toDate ? order.paidAt.toDate() : new Date(order.paidAt);
-    if (!isNaN(d.getTime())) return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    if (!isNaN(d.getTime())) return d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
   }
   const d = order?.createdAt?.toDate ? order.createdAt.toDate() : new Date(order?.createdAt);
-  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
 };
 
 const MyOrders = () => {
@@ -118,9 +118,10 @@ const MyOrders = () => {
   };
 
   const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {});
   };
 
   const loadReviewStatus = useCallback(async (item: any) => {
@@ -164,7 +165,7 @@ const MyOrders = () => {
             ...item,
             uniqueKey: `${order.id}-${index}`,
             orderId: order.orderId,
-            orderDateStr: orderDateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+            orderDateStr: orderDateObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }),
             fullDateStr: orderDateObj.toLocaleDateString(),
             orderStatus: order.status || 'Order Confirmed',
             customerInfo: order.customerInfo,
@@ -317,7 +318,7 @@ const MyOrders = () => {
                         </div>
                         
                         {/* Steps */}
-                        {['Confirmed', 'Shipping', 'Out for Delivery', 'Delivered'].map((step, index) => {
+                        {['Confirmed', 'Shipping', 'Ready to Deliver', 'Delivered'].map((step, index) => {
                           const statusOrder = ['Order Confirmed', 'Shipping', 'Ready to Deliver', 'Delivered Successfully'];
                           const currentStatusIndex = statusOrder.indexOf(selectedItem.orderStatus);
                           const isCompleted = currentStatusIndex >= index;
@@ -500,6 +501,7 @@ const MyOrders = () => {
                   <label className="block text-[11px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Experience</label>
                   <textarea 
                     required
+                    maxLength={1000}
                     rows={4} 
                     placeholder="What did you love about this piece? How was the quality?"
                     className="w-full bg-white border border-charcoal/10 rounded-md md:rounded-lg p-3 md:p-4 outline-none focus:border-[#C4A47C] transition-colors resize-none text-[12px] md:text-sm shadow-inner"
@@ -552,12 +554,12 @@ const MyOrders = () => {
                       
                       <div className="absolute top-2 right-2 flex flex-col gap-1 items-end z-10 pointer-events-none">
                         {!hasStock && (
-                          <div className="bg-red-900/90 text-white text-[8px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                          <div className="bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                             OUT OF STOCK
                           </div>
                         )}
                         {hasStock && product.hasOffer && (
-                          <div className="bg-[#C4A47C] text-white text-[8px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                          <div className="bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                             {product.offerPercentage}% OFF
                           </div>
                         )}
@@ -749,12 +751,12 @@ const MyOrders = () => {
                     
                     <div className="absolute top-2 right-2 flex flex-col gap-1 items-end z-10 pointer-events-none">
                       {!hasStock && (
-                        <div className="bg-red-900/90 text-white text-[8px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                        <div className="bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                           OUT OF STOCK
                         </div>
                       )}
                       {hasStock && product.hasOffer && (
-                        <div className="bg-[#C4A47C] text-white text-[8px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                        <div className="bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                           {product.offerPercentage}% OFF
                         </div>
                       )}

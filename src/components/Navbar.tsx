@@ -154,6 +154,9 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
                   My Orders
                 </Link>
               )}
+              <Link to="/contact" className="hover:opacity-70 transition-opacity whitespace-nowrap">
+                Contact
+              </Link>
             </div>
 
           {/* CENTER: THE ROYAL LOGO */}
@@ -263,7 +266,7 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
                 <span className="relative inline-flex items-center">
                   <Heart strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
                   {wishlistCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2 bg-charcoal text-white text-[9px] md:text-[10px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
+                    <span className="absolute -top-1.5 -right-2 bg-charcoal text-white text-[11px] md:text-[10px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
                       {wishlistCount > 9 ? '9+' : wishlistCount}
                     </span>
                   )}
@@ -273,7 +276,7 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
                 <span className="relative inline-flex items-center">
                   <ShoppingBag strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
                   {cartCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2 bg-charcoal text-white text-[9px] md:text-[10px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
+                    <span className="absolute -top-1.5 -right-2 bg-charcoal text-white text-[11px] md:text-[10px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
                       {cartCount > 9 ? '9+' : cartCount}
                     </span>
                   )}

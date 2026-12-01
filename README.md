@@ -45,13 +45,13 @@ Configure these environment variables in your local `.env` file (for local devel
 These variables are bundled with the frontend:
 | Variable Name | Status | Description |
 | :--- | :--- | :--- |
-| `VITE_FIREBASE_API_KEY` | Optional / Default | Firebase Web API Key |
-| `VITE_FIREBASE_AUTH_DOMAIN` | Optional / Default | Firebase Authentication Domain |
-| `VITE_FIREBASE_PROJECT_ID` | Optional / Default | Firebase Project ID |
-| `VITE_FIREBASE_STORAGE_BUCKET` | Optional / Default | Firebase Storage Bucket URL |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Optional / Default | Firebase Cloud Messaging Sender ID |
-| `VITE_FIREBASE_APP_ID` | Optional / Default | Firebase Application ID |
-| `VITE_FIREBASE_MEASUREMENT_ID` | Optional / Default | Firebase Analytics Measurement ID |
+| `VITE_FIREBASE_API_KEY` | **Required** | Firebase Web API Key |
+| `VITE_FIREBASE_AUTH_DOMAIN` | **Required** | Firebase Authentication Domain |
+| `VITE_FIREBASE_PROJECT_ID` | **Required** | Firebase Project ID |
+| `VITE_FIREBASE_STORAGE_BUCKET` | **Required** | Firebase Storage Bucket URL |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | **Required** | Firebase Cloud Messaging Sender ID |
+| `VITE_FIREBASE_APP_ID` | **Required** | Firebase Application ID |
+| `VITE_FIREBASE_MEASUREMENT_ID` | **Required** | Firebase Analytics Measurement ID |
 | `VITE_RAZORPAY_KEY_ID` | **Required** | Razorpay Key ID used by the client-side checkout modal (hardcoded fallback has been removed for security) |
 
 ### Server-Side Variables (Confidential - Serverless Functions Only)
@@ -150,6 +150,6 @@ To deploy updated rules to Firebase Firestore:
 
 Alternatively, using the Firebase CLI (after logging in):
 ```bash
-firebase deploy --only firestore:rules
+Paste firestore.rules into Firebase console → Firestore → Rules → Publish
 ```
 *(Do not run automated deploy commands in CI/CD without proper credentials.)*

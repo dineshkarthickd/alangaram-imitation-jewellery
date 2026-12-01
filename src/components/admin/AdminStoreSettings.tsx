@@ -298,7 +298,6 @@ const AdminStoreSettings = () => {
               <div key={idx} className="flex gap-2 items-center min-w-0">
                 <input
                   type="email"
-                  required
                   value={email}
                   onChange={(e) => {
                     const next = [...adminEmails];

@@ -113,7 +113,7 @@ const Home = () => {
       {/* FEATURED PIECES */}
       <section className="pt-8 pb-4 md:pt-12 md:pb-8 px-4 md:px-8 w-full max-w-[100vw] md:max-w-7xl mx-auto min-w-0 overflow-hidden">
         <div className="text-center mb-5 md:mb-8 min-w-0">
-          <p className="text-[9px] md:text-sm tracking-widest text-charcoal/60 uppercase mb-1 md:mb-2">Featured Pieces</p>
+          <p className="text-[11px] md:text-sm tracking-widest text-charcoal/60 uppercase mb-1 md:mb-2">Featured Pieces</p>
           <h2 className="text-lg md:text-4xl font-serif text-charcoal">Adorn yourself with quiet beauty.</h2>
         </div>
 
@@ -211,12 +211,12 @@ const Home = () => {
 
                       <div className="absolute top-4 right-4 flex flex-col gap-2 items-end z-10 pointer-events-none">
                         {!hasStock && (
-                          <div className="bg-red-900/90 text-white text-[10px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                          <div className="bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                             OUT OF STOCK
                           </div>
                         )}
                         {hasStock && item.hasOffer && (
-                          <div className="bg-[#C4A47C] text-white text-[10px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                          <div className="bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                             {item.offerPercentage}% OFF
                           </div>
                         )}

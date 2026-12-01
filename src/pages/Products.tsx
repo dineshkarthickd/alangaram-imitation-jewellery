@@ -253,12 +253,12 @@ const Products = () => {
                 {/* Badges container */}
                 <div className="absolute top-4 right-4 flex flex-col gap-2 items-end z-10 pointer-events-none">
                   {!hasStock && (
-                    <div className="bg-red-900/90 text-white text-[10px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                    <div className="bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                       OUT OF STOCK
                     </div>
                   )}
                   {hasStock && product.hasOffer && (
-                    <div className="bg-[#C4A47C] text-white text-[10px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                    <div className="bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                       {product.offerPercentage}% OFF
                     </div>
                   )}
