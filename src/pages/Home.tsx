@@ -160,30 +160,32 @@ const Home = () => {
                 const hasStock = item.stock > 0;
                 return (
                 <SwiperSlide key={item.id} className="!w-[160px] md:!w-[280px]">
-                  <Link to={`/product/${item.id}`} className="group cursor-pointer block pb-4 md:pb-8">
+                  <div className="group block pb-4 md:pb-8">
                     <div className="relative aspect-[3/4] overflow-hidden bg-[#FAF8F5] rounded-lg md:rounded-xl shadow-[0_10px_20px_rgba(0,0,0,0.08)] md:shadow-[0_15px_30px_rgba(0,0,0,0.1)]">
-                      {/* Main Image */}
-                      <img 
-                        src={item.images[0]} 
-                        alt={item.name} 
-                        className={`absolute inset-0 w-full h-full object-cover md:mix-blend-multiply transition-all duration-700 ${item.images.length > 1 ? 'group-hover:opacity-0' : 'group-hover:scale-105'}`}
-                        loading="lazy"
-                      />
-                      {/* Model Image */}
-                      {item.images.length > 1 && (
+                      <Link to={`/product/${item.id}`} className="block w-full h-full cursor-pointer" aria-label={item.name}>
+                        {/* Main Image */}
                         <img 
-                          src={item.images[1]} 
-                          alt={`${item.name} worn`} 
-                          className="absolute inset-0 w-full h-full object-cover md:mix-blend-multiply opacity-0 transition-all duration-700 group-hover:opacity-100 group-hover:scale-105"
+                          src={item.images[0]} 
+                          alt={item.name} 
+                          className={`absolute inset-0 w-full h-full object-cover md:mix-blend-multiply transition-all duration-700 ${item.images.length > 1 ? 'group-hover:opacity-0' : 'group-hover:scale-105'}`}
                           loading="lazy"
                         />
-                      )}
-                      <div className="absolute inset-0 bg-black/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                        {/* Model Image */}
+                        {item.images.length > 1 && (
+                          <img 
+                            src={item.images[1]} 
+                            alt={`${item.name} worn`} 
+                            className="absolute inset-0 w-full h-full object-cover md:mix-blend-multiply opacity-0 transition-all duration-700 group-hover:opacity-100 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-black/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                      </Link>
                       
                       {/* Wishlist Button */}
                       <button 
-                        onClick={(e) => {
-                          e.preventDefault();
+                        type="button"
+                        onClick={() => {
                           if (isInWishlist(item.id)) {
                             removeFromWishlist(item.id);
                           } else {
@@ -219,7 +221,7 @@ const Home = () => {
                         )}
                       </div>
                     </div>
-                  </Link>
+                  </div>
                 </SwiperSlide>
                 );
               })}

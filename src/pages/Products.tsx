@@ -200,31 +200,33 @@ const Products = () => {
             const hasStock = product.stock > 0;
             
             return (
-            <Link to={`/product/${product.id}`} key={product.id} className="group cursor-pointer flex flex-col">
+            <div key={product.id} className="group flex flex-col">
               <div className="relative aspect-[3/4] overflow-hidden bg-[#FAF8F5] mb-6 rounded-lg shadow-sm group-hover:shadow-md transition-shadow">
-                {/* Main Image */}
-                <img 
-                  src={product.images[0]} 
-                  alt={product.name} 
-                  className={`absolute inset-0 w-full h-full object-cover md:mix-blend-multiply transition-all duration-700 ${product.images.length > 1 ? 'group-hover:opacity-0' : 'group-hover:scale-105'}`}
-                  loading="lazy"
-                />
-                {/* Model Image (On Hover) */}
-                {product.images.length > 1 && (
+                <Link to={`/product/${product.id}`} className="block w-full h-full cursor-pointer" aria-label={product.name}>
+                  {/* Main Image */}
                   <img 
-                    src={product.images[1]} 
-                    alt={`${product.name} worn`} 
-                    className="absolute inset-0 w-full h-full object-cover md:mix-blend-multiply opacity-0 transition-all duration-700 group-hover:opacity-100 group-hover:scale-105"
+                    src={product.images[0]} 
+                    alt={product.name} 
+                    className={`absolute inset-0 w-full h-full object-cover md:mix-blend-multiply transition-all duration-700 ${product.images.length > 1 ? 'group-hover:opacity-0' : 'group-hover:scale-105'}`}
                     loading="lazy"
                   />
-                )}
-                
-                <div className="absolute inset-0 bg-black/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                  {/* Model Image (On Hover) */}
+                  {product.images.length > 1 && (
+                    <img 
+                      src={product.images[1]} 
+                      alt={`${product.name} worn`} 
+                      className="absolute inset-0 w-full h-full object-cover md:mix-blend-multiply opacity-0 transition-all duration-700 group-hover:opacity-100 group-hover:scale-105"
+                      loading="lazy"
+                    />
+                  )}
+                  
+                  <div className="absolute inset-0 bg-black/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                </Link>
                 
                 {/* Wishlist Button */}
                 <button 
-                  onClick={(e) => {
-                    e.preventDefault();
+                  type="button"
+                  onClick={() => {
                     if (isInWishlist(product.id)) {
                       removeFromWishlist(product.id);
                     } else {
@@ -265,8 +267,8 @@ const Products = () => {
                 {hasStock && (
                   <div className="absolute bottom-3 md:bottom-4 left-1/2 -translate-x-1/2 translate-y-0 opacity-100 md:translate-y-4 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 transition-all duration-500 w-[90%] md:w-[85%]">
                     <button 
-                      onClick={(e) => {
-                        e.preventDefault();
+                      type="button"
+                      onClick={() => {
                         if (product.sizes?.length > 0) {
                           navigate(`/product/${product.id}`);
                           return;
@@ -288,7 +290,7 @@ const Products = () => {
                 )}
               </div>
               
-              <div className="flex flex-col items-center text-center px-1 md:px-0">
+              <Link to={`/product/${product.id}`} className="flex flex-col items-center text-center px-1 md:px-0">
                 <h3 className="font-serif text-[14px] md:text-lg text-charcoal mb-1 md:mb-2 leading-snug">{product.name}</h3>
                 <div className="flex items-center gap-2 md:gap-3">
                   {product.hasOffer && (
@@ -296,8 +298,8 @@ const Products = () => {
                   )}
                   <p className="text-[#C4A47C] font-semibold text-[13px] md:text-[15px] tracking-wide">₹ {product.finalPrice}</p>
                 </div>
-              </div>
-            </Link>
+              </Link>
+            </div>
             );
           })}
         </div>

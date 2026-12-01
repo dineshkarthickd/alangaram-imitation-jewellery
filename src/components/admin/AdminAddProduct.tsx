@@ -415,24 +415,27 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
           </div>
           <div className="relative min-w-0">
             <label className="block text-[10px] md:text-sm uppercase tracking-wider text-charcoal/70 mb-2">Category</label>
-            <div 
-              className={`w-full bg-transparent border-b py-2 md:py-3 flex justify-between items-center cursor-pointer transition-colors text-[10px] md:text-sm min-w-0 ${formErrors.category ? 'border-red-500' : 'border-charcoal/20 hover:border-[#C4A47C]'}`}
+            <button
+              type="button"
+              aria-expanded={isCategoryDropdownOpen}
+              className={`w-full text-left bg-transparent border-b py-2 md:py-3 flex justify-between items-center cursor-pointer transition-colors text-[10px] md:text-sm min-w-0 ${formErrors.category ? 'border-red-500' : 'border-charcoal/20 hover:border-[#C4A47C]'}`}
               onClick={() => setIsCategoryDropdownOpen(!isCategoryDropdownOpen)}
             >
               <span className={`truncate pr-2 ${formData.category ? 'text-charcoal' : 'text-charcoal/50'}`}>
                 {formData.category ? `${formData.category} Jewellery` : 'Select Category'}
               </span>
               <ChevronDown size={18} className={`text-charcoal/50 transition-transform duration-300 flex-shrink-0 ${isCategoryDropdownOpen ? 'rotate-180' : ''}`} />
-            </div>
+            </button>
             {formErrors.category && <p className="text-red-500 text-[10px] md:text-xs mt-1.5 animate-fade-in font-medium">{formErrors.category}</p>}
             
             {/* Custom Dropdown Menu */}
             {isCategoryDropdownOpen && (
               <div className="absolute top-full left-0 w-full mt-1 bg-white border border-charcoal/10 rounded-xl shadow-xl z-50 overflow-hidden animate-fade-in">
                 {['Forming', 'Imitation', 'Gold Plating', 'Combo'].map((cat) => (
-                  <div 
+                  <button
+                    type="button"
                     key={cat}
-                    className={`px-4 py-2 md:py-3 cursor-pointer transition-colors text-[10px] md:text-sm ${formData.category === cat ? 'bg-[#C4A47C]/10 text-[#C4A47C] font-medium' : 'text-charcoal hover:bg-charcoal/5'}`}
+                    className={`block w-full text-left px-4 py-2 md:py-3 cursor-pointer transition-colors text-[10px] md:text-sm ${formData.category === cat ? 'bg-[#C4A47C]/10 text-[#C4A47C] font-medium' : 'text-charcoal hover:bg-charcoal/5'}`}
                     onClick={() => {
                       setFormData({...formData, category: cat});
                       setFormErrors({...formErrors, category: ''});
@@ -440,7 +443,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
                     }}
                   >
                     {cat} Jewellery
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

@@ -524,7 +524,9 @@ const AdminManageOrders = () => {
                 }
               }}
             >
-              <div 
+              <button 
+                type="button"
+                aria-expanded={isFilterDropdownOpen}
                 onClick={() => setIsFilterDropdownOpen(!isFilterDropdownOpen)}
                 className={`text-[10px] md:text-sm bg-white border ${isFilterDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded px-3 py-1.5 md:py-2 outline-none cursor-pointer flex justify-between items-center transition-colors w-full`}
               >
@@ -532,7 +534,7 @@ const AdminManageOrders = () => {
                   {statusFilter}
                 </span>
                 <ChevronDown size={14} className={`text-charcoal/40 transition-transform ${isFilterDropdownOpen ? 'rotate-180' : ''}`} />
-              </div>
+              </button>
               
               {isFilterDropdownOpen && (
                 <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
@@ -551,16 +553,17 @@ const AdminManageOrders = () => {
                     "Delivered Successfully",
                     "Cancelled"
                   ].map(status => (
-                    <div 
+                    <button 
+                      type="button"
                       key={status} 
                       onClick={() => {
                         setStatusFilter(status);
                         setIsFilterDropdownOpen(false);
                       }}
-                      className={`px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${statusFilter === status ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
+                      className={`w-full text-left px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${statusFilter === status ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
                     >
                       {status}
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -811,11 +814,14 @@ const AdminManageOrders = () => {
 
                     return (
                       <>
-                        <div 
+                        <button
+                          type="button"
+                          aria-expanded={isStatusDropdownOpen}
+                          disabled={isTerminal}
                           onClick={() => {
                             if (!isTerminal) setIsStatusDropdownOpen(!isStatusDropdownOpen);
                           }}
-                          className={`text-[10px] md:text-sm bg-white border ${isStatusDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} ${isTerminal ? 'opacity-80 cursor-default' : 'cursor-pointer'} rounded px-3 py-1.5 md:py-2.5 outline-none flex justify-between items-center transition-colors w-full`}
+                          className={`text-[10px] md:text-sm bg-white border ${isStatusDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} ${isTerminal ? 'opacity-80 cursor-default' : 'cursor-pointer'} rounded px-3 py-1.5 md:py-2.5 outline-none flex justify-between items-center transition-colors w-full text-left`}
                         >
                           <span className="text-charcoal font-medium">
                             {selectedAdminOrder.status}
@@ -823,12 +829,13 @@ const AdminManageOrders = () => {
                           {!isTerminal && (
                             <ChevronDown size={14} className={`text-charcoal/40 transition-transform ${isStatusDropdownOpen ? 'rotate-180' : ''}`} />
                           )}
-                        </div>
+                        </button>
                         
                         {isStatusDropdownOpen && !isTerminal && (
                           <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
                             {allowedStatuses.map(status => (
-                              <div 
+                              <button
+                                type="button"
                                 key={status} 
                                 onClick={async () => {
                                   setIsStatusDropdownOpen(false);
@@ -852,12 +859,12 @@ const AdminManageOrders = () => {
                                     setGlobalError('Failed to update status');
                                   }
                                 }}
-                                className={`px-3 md:px-4 py-2 text-[10px] md:text-sm transition-colors text-charcoal/80 hover:bg-cream/50 cursor-pointer ${
+                                className={`block w-full text-left px-3 md:px-4 py-2 text-[10px] md:text-sm transition-colors text-charcoal/80 hover:bg-cream/50 cursor-pointer ${
                                   status === 'Cancelled' ? 'text-red-600 hover:bg-red-50 font-medium' : ''
                                 }`}
                               >
                                 {status === 'Cancelled' ? 'Cancel Order' : `Advance to: ${status}`}
-                              </div>
+                              </button>
                             ))}
                           </div>
                         )}
@@ -949,10 +956,11 @@ const AdminManageOrders = () => {
             </div>
           ) : (
             displayedOrders.map((order: any) => (
-              <div 
+              <button
+                type="button"
                 key={order.id} 
                 onClick={() => setSelectedAdminOrder(order)}
-                className="bg-white border border-charcoal/10 rounded-xl p-4 md:p-5 flex flex-col md:flex-row gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
+                className="w-full text-left bg-white border border-charcoal/10 rounded-xl p-4 md:p-5 flex flex-col md:flex-row gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
               >
                 <div className="flex gap-4 flex-grow items-center min-w-0 w-full md:w-auto">
                   <div className="w-10 h-10 md:w-14 md:h-14 bg-[#FAF8F5] rounded-full flex items-center justify-center border border-charcoal/5 flex-shrink-0">
@@ -974,7 +982,7 @@ const AdminManageOrders = () => {
                     </p>
                   </div>
                 </div>
-              </div>
+              </button>
             ))
           )}
         </div>

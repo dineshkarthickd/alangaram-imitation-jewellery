@@ -161,14 +161,15 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
           <span className="text-[10px] md:text-xs text-charcoal/60 uppercase tracking-widest font-medium">Category:</span>
           <div 
             className="relative z-40 min-w-[160px]"
-            tabIndex={0}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node)) {
                 setIsCategoryDropdownOpen(false);
               }
             }}
         >
-          <div 
+          <button 
+            type="button"
+            aria-expanded={isCategoryDropdownOpen}
             onClick={() => setIsCategoryDropdownOpen(!isCategoryDropdownOpen)}
             className={`text-[10px] md:text-sm bg-white border ${isCategoryDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded px-3 py-1.5 md:py-2 outline-none cursor-pointer flex justify-between items-center transition-colors w-full`}
           >
@@ -176,21 +177,22 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
               {categoryFilter === 'all' ? 'All Categories' : categoryFilter}
             </span>
             <ChevronDown size={14} className={`text-charcoal/40 transition-transform ${isCategoryDropdownOpen ? 'rotate-180' : ''}`} />
-          </div>
+          </button>
           
           {isCategoryDropdownOpen && (
             <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden animate-fade-in origin-top">
               {['all', 'Forming', 'Imitation', 'Gold Plating', 'Combo'].map(cat => (
-                <div 
+                <button 
+                  type="button"
                   key={cat} 
                   onClick={() => {
                     setCategoryFilter(cat as any);
                     setIsCategoryDropdownOpen(false);
                   }}
-                  className={`px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${categoryFilter === cat ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
+                  className={`w-full text-left px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${categoryFilter === cat ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
                 >
                   {cat === 'all' ? 'All Categories' : cat}
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -311,10 +313,11 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                 </div>
               ) : (
                 displayedProducts.map((product) => (
-                  <div 
+                  <button
+                    type="button"
                     key={product.id} 
                   onClick={() => setSelectedAdminProduct(product)}
-                  className="bg-white border border-charcoal/10 rounded-xl p-4 md:p-5 flex flex-col md:flex-row gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
+                  className="w-full text-left bg-white border border-charcoal/10 rounded-xl p-4 md:p-5 flex flex-col md:flex-row gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
                 >
                   <div className="flex gap-4 flex-grow min-w-0 w-full md:w-auto">
                     <div className="w-16 h-16 md:w-20 md:h-20 bg-cream rounded-md overflow-hidden flex-shrink-0 border border-charcoal/5">
@@ -350,7 +353,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                       </div>
                     </div>
                   </div>
-                </div>
+                </button>
               ))
             )}
           </div>

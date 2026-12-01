@@ -651,37 +651,39 @@ const Checkout = () => {
                 <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">State *</label>
                 <div 
                   className="relative z-50"
-                  tabIndex={0}
                   onBlur={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget)) {
                       setIsStateDropdownOpen(false);
                     }
                   }}
                 >
-                  <div 
+                  <button 
+                    type="button"
+                    aria-expanded={isStateDropdownOpen}
                     onClick={() => setIsStateDropdownOpen(!isStateDropdownOpen)}
-                    className={`w-full bg-white/50 border ${formErrors.state ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none cursor-pointer flex justify-between items-center transition-colors text-[12px] md:text-base ${isStateDropdownOpen ? 'border-[#C4A47C]' : ''}`}
+                    className={`w-full text-left bg-white/50 border ${formErrors.state ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none cursor-pointer flex justify-between items-center transition-colors text-[12px] md:text-base ${isStateDropdownOpen ? 'border-[#C4A47C]' : ''}`}
                   >
                     <span className={formData.state ? 'text-charcoal' : 'text-charcoal/50'}>
                       {formData.state || "Select State"}
                     </span>
                     <ChevronDown size={14} className={`md:w-[16px] md:h-[16px] text-charcoal/40 transition-transform ${isStateDropdownOpen ? 'rotate-180' : ''}`} />
-                  </div>
+                  </button>
                   
                   {isStateDropdownOpen && (
                     <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg max-h-60 overflow-y-auto custom-scrollbar z-[100] animate-fade-in origin-top">
                       {STATE_OPTIONS.map(s => (
-                        <div 
+                        <button 
+                          type="button"
                           key={s} 
                           onClick={() => {
                             setFormData({...formData, state: s});
                             if (formErrors.state) setFormErrors(prev => ({...prev, state: ''}));
                             setIsStateDropdownOpen(false);
                           }}
-                          className={`px-3 md:px-4 py-2 text-[12px] md:text-base cursor-pointer transition-colors ${formData.state === s ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
+                          className={`w-full text-left px-3 md:px-4 py-2 text-[12px] md:text-base cursor-pointer transition-colors ${formData.state === s ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
                         >
                           {s}
-                        </div>
+                        </button>
                       ))}
                     </div>
                   )}
