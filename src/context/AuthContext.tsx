@@ -42,6 +42,9 @@ const resolveAdminStatus = async (user: User): Promise<boolean> => {
   }
 };
 
+const INACTIVITY_LIMIT_MS = 6 * 60 * 60 * 1000;
+const LAST_ACTIVE_KEY = 'alangaram_last_active';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,6 +60,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
+        try {
+          localStorage.setItem(LAST_ACTIVE_KEY, Date.now().toString());
+        } catch {}
         const additionalInfo = getAdditionalUserInfo(result);
         setIsNewUser(!!additionalInfo?.isNewUser);
         setWelcomeName(result.user.displayName?.split(' ')[0] || "there");
@@ -76,6 +82,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     try {
+      try {
+        localStorage.removeItem(LAST_ACTIVE_KEY);
+      } catch {}
       await firebaseSignOut(auth);
     } catch (error) {
       console.error('Error signing out:', error);
@@ -83,15 +92,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Auto-logout after 6 hours of inactivity
-  const INACTIVITY_LIMIT_MS = 6 * 60 * 60 * 1000;
-  const LAST_ACTIVE_KEY = 'alangaram_last_active';
-
+  // Auto-logout after 6 hours of inactivity (check BEFORE refreshing on mount/login)
   useEffect(() => {
     if (!currentUser) return;
 
+    try {
+      const storedLastActive = parseInt(localStorage.getItem(LAST_ACTIVE_KEY) || '0', 10);
+      if (storedLastActive > 0 && Date.now() - storedLastActive > INACTIVITY_LIMIT_MS) {
+        localStorage.removeItem(LAST_ACTIVE_KEY);
+        firebaseSignOut(auth);
+        return;
+      }
+    } catch {}
+
     const updateActivity = () => {
-      localStorage.setItem(LAST_ACTIVE_KEY, Date.now().toString());
+      try {
+        localStorage.setItem(LAST_ACTIVE_KEY, Date.now().toString());
+      } catch {}
     };
 
     const events = ['mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
@@ -99,18 +116,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateActivity();
 
     const interval = setInterval(() => {
-      const lastActive = parseInt(localStorage.getItem(LAST_ACTIVE_KEY) || '0', 10);
-      if (Date.now() - lastActive > INACTIVITY_LIMIT_MS) {
-        localStorage.removeItem(LAST_ACTIVE_KEY);
-        firebaseSignOut(auth);
-      }
+      try {
+        const lastActive = parseInt(localStorage.getItem(LAST_ACTIVE_KEY) || '0', 10);
+        if (lastActive > 0 && Date.now() - lastActive > INACTIVITY_LIMIT_MS) {
+          localStorage.removeItem(LAST_ACTIVE_KEY);
+          firebaseSignOut(auth);
+        }
+      } catch {}
     }, 60 * 1000);
 
     return () => {
       events.forEach(e => window.removeEventListener(e, updateActivity));
       clearInterval(interval);
     };
-  }, [currentUser, INACTIVITY_LIMIT_MS]);
+  }, [currentUser]);
 
   // Auth state listener
   useEffect(() => {
@@ -118,6 +137,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(user);
       if (user?.email) {
         const adminStatus = await resolveAdminStatus(user);
+        if (auth.currentUser?.uid !== user.uid) {
+          return;
+        }
         setIsAdmin(adminStatus);
       } else {
         setIsAdmin(false);
