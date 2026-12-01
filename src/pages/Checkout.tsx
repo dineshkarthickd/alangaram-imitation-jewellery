@@ -650,6 +650,7 @@ const Checkout = () => {
               <div>
                 <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">State *</label>
                 <div 
+                  tabIndex={-1}
                   className="relative z-50"
                   onBlur={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget)) {

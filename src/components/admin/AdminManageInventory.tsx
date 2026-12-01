@@ -196,6 +196,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
         <div className="flex items-center gap-2">
           <span className="text-[10px] md:text-xs text-charcoal/60 uppercase tracking-widest font-medium">Category:</span>
           <div 
+            tabIndex={-1}
             className="relative z-40 min-w-[160px]"
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node)) {

@@ -131,6 +131,7 @@ const Products = () => {
 
         {/* Custom Subcategory Dropdown */}
         <div 
+          tabIndex={-1}
           className="relative z-30 w-[200px]"
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node)) {
