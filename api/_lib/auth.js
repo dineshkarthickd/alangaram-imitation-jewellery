@@ -27,6 +27,11 @@ export async function requireUser(req) {
     return decoded;
   } catch (verifyError) {
     console.error('ID Token verification failed:', verifyError.message);
+    if (verifyError.status === 503) {
+      const err = new Error('Service temporarily unavailable');
+      err.status = 503;
+      throw err;
+    }
     const err = new Error('Unauthorized: Invalid or expired token');
     err.status = 401;
     throw err;
