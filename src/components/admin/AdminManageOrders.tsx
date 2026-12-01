@@ -339,7 +339,7 @@ const AdminManageOrders = () => {
         throw new Error(data.error || 'Failed to mark order as paid');
       }
 
-      setSuccessPopup("Order marked as paid manually!");
+      setSuccessPopup(data.alreadyPaid ? "This order was already paid" : "Order marked as paid manually!");
       setShowManualPayForm(false);
       setManualPaymentId('');
     } catch (err: any) {

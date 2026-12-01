@@ -8,6 +8,10 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
 
+  if (!adminDb) {
+    return res.status(500).json({ error: 'Database unavailable' });
+  }
+
   let adminUser;
   try {
     adminUser = await requireAdmin(req);
@@ -82,6 +86,13 @@ export default async function handler(req, res) {
       paidAmountPaise: payment.amount,
       source: 'manual-admin'
     });
+
+    if (confirmResult.alreadyProcessed) {
+      return res.status(200).json({
+        success: true,
+        alreadyPaid: true
+      });
+    }
 
     // 4. Record manual verification details and append to statusHistory
     const adminEmail = adminUser.email || 'admin';
