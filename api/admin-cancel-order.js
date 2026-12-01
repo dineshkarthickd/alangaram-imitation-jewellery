@@ -47,6 +47,7 @@ export default async function handler(req, res) {
 
       const isPaid = Boolean(orderData.transactionId);
       const shouldRestoreStock = isPaid && !orderData.stockRestored;
+      const skippedProductIds = [];
 
       if (shouldRestoreStock) {
         const items = Array.isArray(orderData.items) ? orderData.items : [];
@@ -60,15 +61,32 @@ export default async function handler(req, res) {
           }
         }
 
-        for (const [docId, addQty] of productQtys.entries()) {
+        // Read all product documents first before any writes in the transaction
+        const productSnaps = new Map();
+        for (const docId of productQtys.keys()) {
           const prodRef = adminDb.collection('products').doc(docId);
-          transaction.update(prodRef, {
-            stock: FieldValue.increment(addQty)
-          });
+          const prodSnap = await transaction.get(prodRef);
+          productSnaps.set(docId, { ref: prodRef, snap: prodSnap });
+        }
+
+        for (const [docId, addQty] of productQtys.entries()) {
+          const { ref: prodRef, snap: prodSnap } = productSnaps.get(docId);
+          if (prodSnap.exists) {
+            transaction.update(prodRef, {
+              stock: FieldValue.increment(addQty)
+            });
+          } else {
+            skippedProductIds.push(docId);
+          }
         }
       }
 
       const adminEmail = adminUser.email || 'admin';
+      let note = reason ? `Cancelled by admin: ${reason}` : 'Cancelled by admin';
+      if (skippedProductIds.length > 0) {
+        note += ` (stock not restored for deleted product(s): ${skippedProductIds.join(', ')})`;
+      }
+
       const updateData = {
         status: 'Cancelled',
         cancelledAt: FieldValue.serverTimestamp(),
@@ -77,7 +95,7 @@ export default async function handler(req, res) {
           status: 'Cancelled',
           at: new Date().toISOString(),
           by: adminEmail,
-          note: reason ? `Cancelled by admin: ${reason}` : 'Cancelled by admin'
+          note
         })
       };
 
@@ -90,6 +108,7 @@ export default async function handler(req, res) {
       return {
         success: true,
         isPaid,
+        skippedProductIds,
         transactionId: orderData.transactionId || null,
         orderId: orderData.orderId || firebase_order_id
       };
@@ -104,7 +123,8 @@ export default async function handler(req, res) {
       message: 'Order cancelled successfully',
       isPaid: txResult.isPaid,
       transactionId: txResult.transactionId,
-      refundNote
+      refundNote,
+      skippedProductIds: txResult.skippedProductIds
     });
   } catch (error) {
     console.error('admin-cancel-order error:', error);
