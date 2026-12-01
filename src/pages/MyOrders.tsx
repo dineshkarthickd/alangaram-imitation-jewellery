@@ -21,7 +21,7 @@ const getPaidDateStr = (order: any): string => {
 };
 
 const MyOrders = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, loading: authLoading } = useAuth();
   const { addToCart } = useCart();
   const navigate = useNavigate();
   const location = useLocation();
@@ -45,6 +45,7 @@ const MyOrders = () => {
   const [checkingReview, setCheckingReview] = useState(false);
 
   useEffect(() => {
+    if (authLoading) return;
     if (!currentUser) {
       navigate('/');
       return;
@@ -99,7 +100,7 @@ const MyOrders = () => {
 
     fetchOrders();
     fetchRecommendations();
-  }, [currentUser, navigate]);
+  }, [currentUser, authLoading, navigate]);
 
   const getStatusIcon = (status: string) => {
     switch (status) {

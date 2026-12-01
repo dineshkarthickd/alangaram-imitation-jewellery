@@ -56,6 +56,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [welcomeName, setWelcomeName] = useState("");
   const [isNewUser, setIsNewUser] = useState(false);
   const welcomeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const lastActiveWriteRef = useRef<number>(0);
 
   // Standard Popup Login - fixed by vercel.json COOP headers
   const signInWithGoogle = async () => {
@@ -125,15 +126,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch {}
 
-    const updateActivity = () => {
+    const updateActivity = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastActiveWriteRef.current < 60 * 1000) return;
+      lastActiveWriteRef.current = now;
       try {
-        localStorage.setItem(LAST_ACTIVE_KEY, Date.now().toString());
+        localStorage.setItem(LAST_ACTIVE_KEY, now.toString());
       } catch {}
     };
 
+    const handleActivity = () => updateActivity(false);
     const events = ['mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
-    events.forEach(e => window.addEventListener(e, updateActivity, { passive: true }));
-    updateActivity();
+    events.forEach(e => window.addEventListener(e, handleActivity, { passive: true }));
+    updateActivity(true);
 
     const interval = setInterval(() => {
       try {
@@ -146,7 +151,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, 60 * 1000);
 
     return () => {
-      events.forEach(e => window.removeEventListener(e, updateActivity));
+      events.forEach(e => window.removeEventListener(e, handleActivity));
       clearInterval(interval);
     };
   }, [currentUser]);
@@ -176,7 +181,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <AuthContext.Provider value={{ currentUser, loading, isAdmin, signInWithGoogle, signOut }}>
-      {!loading && children}
+      {children}
       {isWelcomeMounted && (
         <div 
           role="dialog"

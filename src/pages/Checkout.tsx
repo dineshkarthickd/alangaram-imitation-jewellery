@@ -59,7 +59,7 @@ const normalizePhone = (raw: string): string => {
 
 const Checkout = () => {
   const { cartItems, cartTotal, clearCart, updateItemPrice, isCloudSynced } = useCart();
-  const { currentUser, signInWithGoogle } = useAuth();
+  const { currentUser, loading: authLoading, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const initialPending = readSessionJson('alangaram_verification_pending');
@@ -672,6 +672,14 @@ const Checkout = () => {
       setLoading(false);
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="pt-24 md:pt-32 pb-16 md:pb-24 min-h-[70vh] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 md:w-10 md:h-10 animate-spin text-[#C4A47C]" />
+      </div>
+    );
+  }
 
   // MUST LOG IN FIRST
   if (!currentUser) {
