@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { collection, query, orderBy, getDocs, doc, deleteDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { AlertTriangle, Loader2, PackageOpen, ArrowLeft, Edit2, Trash2, Search, ChevronDown, Archive } from 'lucide-react';
+import { isLowStock } from '../../utils/inventory';
 
 interface AdminManageInventoryProps {
   onEditProduct: (product: any) => void;
@@ -48,7 +49,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
   }, []);
 
   useEffect(() => {
-    const lowCount = productsList.filter(p => p.stock < 3).length;
+    const lowCount = productsList.filter(isLowStock).length;
     setLowStockCount(lowCount);
   }, [productsList, setLowStockCount]);
 
@@ -110,20 +111,23 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
     }
   };
 
-  const lowStockCount = productsList.filter(p => p.stock < 3).length;
+  const lowStockCount = productsList.filter(isLowStock).length;
 
   const displayedProducts = productsList.filter(p => {
     let matchesStock = true;
     if (stockFilter === 'out') matchesStock = Number(p.stock) <= 0;
-    if (stockFilter === 'low') matchesStock = p.stock > 0 && p.stock < 3;
-    if (stockFilter === 'active') matchesStock = p.stock >= 3;
+    if (stockFilter === 'low') matchesStock = isLowStock(p);
+    if (stockFilter === 'active') matchesStock = Number(p.stock) >= 3;
     
     let matchesCategory = true;
     if (categoryFilter !== 'all') {
       matchesCategory = p.category?.toLowerCase() === categoryFilter.toLowerCase();
     }
     
-    const matchesSearch = !searchQuery || (p.productId || '').toLowerCase().includes(searchQuery.toLowerCase());
+    const qLower = searchQuery.trim().toLowerCase();
+    const matchesSearch = !qLower ||
+      (p.productId || '').toLowerCase().includes(qLower) ||
+      (p.name || '').toLowerCase().includes(qLower);
     
     return matchesStock && matchesSearch && matchesCategory;
   });
@@ -204,7 +208,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
         </div>
         <input
           type="text"
-          placeholder="Search by Product ID..."
+          placeholder="Search by Product ID or Name..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="w-full bg-white border border-charcoal/10 rounded-xl pl-10 md:pl-12 pr-4 py-2.5 md:py-3 text-[10px] md:text-sm text-charcoal outline-none focus:border-[#C4A47C] transition-colors shadow-sm"
@@ -240,9 +244,9 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                   <div className="min-w-0">
                     <div className="flex flex-col md:flex-row items-start justify-between gap-4 mb-2 min-w-0">
                       <h3 className="text-2xl font-serif text-charcoal truncate w-full">{selectedAdminProduct.name}</h3>
-                      {selectedAdminProduct.stock === 0 ? (
+                      {Number(selectedAdminProduct.stock) <= 0 ? (
                         <span className="text-[10px] md:text-xs font-medium bg-red-100 text-red-700 px-3 py-1 rounded-full whitespace-nowrap">Out of Stock</span>
-                      ) : selectedAdminProduct.stock < 3 ? (
+                      ) : isLowStock(selectedAdminProduct) ? (
                         <span className="text-[10px] md:text-xs font-medium bg-orange-100 text-orange-700 px-3 py-1 rounded-full whitespace-nowrap">Low Stock ({selectedAdminProduct.stock})</span>
                       ) : (
                         <span className="text-[10px] md:text-xs font-medium bg-green-100 text-green-700 px-3 py-1 rounded-full whitespace-nowrap">In Stock ({selectedAdminProduct.stock})</span>
@@ -303,7 +307,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
               {displayedProducts.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-48 text-charcoal/40 min-w-0">
                   <PackageOpen size={48} className="mb-4 opacity-50" />
-                  <p>No products found{searchQuery ? ` matching ID "${searchQuery}"` : ''}.</p>
+                  <p>No products found{searchQuery ? ` matching "${searchQuery}"` : ''}.</p>
                 </div>
               ) : (
                 displayedProducts.map((product) => (
@@ -336,9 +340,9 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                     </div>
                     <div className="text-right min-w-0">
                       <div className="flex items-center justify-end gap-1.5 text-[10px] md:text-xs font-medium">
-                        {product.stock === 0 ? (
+                        {Number(product.stock) <= 0 ? (
                           <span className="text-red-600">Out of Stock</span>
-                        ) : product.stock < 3 ? (
+                        ) : isLowStock(product) ? (
                           <span className="text-orange-500">Low Stock ({product.stock})</span>
                         ) : (
                           <span className="text-green-700">In Stock ({product.stock})</span>
