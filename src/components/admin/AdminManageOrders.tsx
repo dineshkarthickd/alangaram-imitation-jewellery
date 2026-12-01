@@ -57,7 +57,10 @@ const AdminManageOrders = () => {
 
   const selectedOrderId = selectedAdminOrder?.id;
   const selectedOrderItemsRef = useRef<any[]>([]);
-  selectedOrderItemsRef.current = selectedAdminOrder?.items || [];
+
+  useEffect(() => {
+    selectedOrderItemsRef.current = selectedAdminOrder?.items || [];
+  }, [selectedAdminOrder]);
 
   useEffect(() => {
     let active = true;
