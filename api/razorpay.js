@@ -4,6 +4,27 @@ import { requireUser } from './_lib/auth.js';
 import { shippingFor, parseAmount } from './_lib/pricing.js';
 import { confirmOrder } from './_lib/confirmOrder.js';
 
+async function commitOrderPaymentSession(orderRef, allowedStatuses, fields) {
+  return adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(orderRef);
+    if (!snap.exists) {
+      const err = new Error('Order not found');
+      err.status = 404;
+      throw err;
+    }
+    const fresh = snap.data();
+    if (fresh.transactionId || !allowedStatuses.includes(fresh.status)) {
+      return { conflict: true, orderId: fresh.orderId };
+    }
+    tx.update(orderRef, {
+      ...fields,
+      status: 'Pending Payment',
+      amountVerifiedAt: FieldValue.serverTimestamp()
+    });
+    return { conflict: false };
+  });
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
@@ -187,15 +208,16 @@ export default async function handler(req, res) {
     const reusableOrder = inspectedOrders.find(d => d.amount === razorpayAmount) || null;
 
     if (reusableOrder) {
-      await orderRef.update({
-        status: 'Pending Payment',
+      const txRes = await commitOrderPaymentSession(orderRef, allowedStatuses, {
         razorpayOrderIds: FieldValue.arrayUnion(reusableOrder.id),
         totalAmount: totalAmount,
         shippingCost: shippingCost,
         items: repricedItems,
-        ...(decoded.email ? { accountEmail: decoded.email } : {}),
-        amountVerifiedAt: FieldValue.serverTimestamp()
+        ...(decoded.email ? { accountEmail: decoded.email } : {})
       });
+      if (txRes.conflict) {
+        return res.status(409).json({ alreadyPaid: true, orderId: txRes.orderId });
+      }
 
       return res.status(200).json({
         id: reusableOrder.id,
@@ -228,17 +250,18 @@ export default async function handler(req, res) {
       return res.status(502).json({ error: 'Payment could not be started' });
     }
 
-    // Update the Firestore order
-    await orderRef.update({
-      status: 'Pending Payment',
+    // Update the Firestore order inside a transaction so we never revert a confirmed order
+    const txRes = await commitOrderPaymentSession(orderRef, allowedStatuses, {
       razorpayOrderId: data.id,
       razorpayOrderIds: FieldValue.arrayUnion(data.id),
       totalAmount: totalAmount,
       shippingCost: shippingCost,
       items: repricedItems,
-      ...(decoded.email ? { accountEmail: decoded.email } : {}),
-      amountVerifiedAt: FieldValue.serverTimestamp()
+      ...(decoded.email ? { accountEmail: decoded.email } : {})
     });
+    if (txRes.conflict) {
+      return res.status(409).json({ alreadyPaid: true, orderId: txRes.orderId });
+    }
 
     return res.status(200).json({
       id: data.id,
