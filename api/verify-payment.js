@@ -28,7 +28,7 @@ export default async function handler(req, res) {
     const secret = process.env.RAZORPAY_KEY_SECRET;
     if (!secret) {
       console.error("Missing RAZORPAY_KEY_SECRET");
-      return res.status(500).json({ error: 'Payment gateway configuration error' });
+      return res.status(500).json({ error: 'Payment service unavailable' });
     }
 
     const generated_signature = crypto
@@ -113,6 +113,8 @@ export default async function handler(req, res) {
       }
     }
     const status = error.status || 500;
-    return res.status(status).json({ error: error.message || 'Internal server error during payment verification.' });
+    return res.status(status).json({
+      error: status < 500 ? (error.message || 'Verification failed') : 'Internal server error'
+    });
   }
 }

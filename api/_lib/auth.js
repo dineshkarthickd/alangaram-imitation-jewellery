@@ -4,20 +4,23 @@ import { verifyFirebaseIdToken } from './verifyIdToken.js';
 export async function requireUser(req) {
   const authHeader = req.headers?.authorization || req.headers?.Authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    const err = new Error('Unauthorized: Missing or invalid Authorization header');
+    console.error('Auth failed: Missing or invalid Authorization header');
+    const err = new Error('Unauthorized');
     err.status = 401;
     throw err;
   }
 
   const idToken = authHeader.split('Bearer ')[1]?.trim();
   if (!idToken) {
-    const err = new Error('Unauthorized: Empty Bearer token');
+    console.error('Auth failed: Empty Bearer token');
+    const err = new Error('Unauthorized');
     err.status = 401;
     throw err;
   }
 
   if (!firebaseProjectId) {
-    const err = new Error('Internal Server Error: Firebase project ID not configured');
+    console.error('Auth failed: Firebase project ID not configured');
+    const err = new Error('Internal server error');
     err.status = 500;
     throw err;
   }
@@ -32,7 +35,7 @@ export async function requireUser(req) {
       err.status = 503;
       throw err;
     }
-    const err = new Error('Unauthorized: Invalid or expired token');
+    const err = new Error('Unauthorized');
     err.status = 401;
     throw err;
   }
@@ -42,20 +45,23 @@ export async function requireAdmin(req) {
   const decoded = await requireUser(req);
 
   if (!adminDb) {
-    const err = new Error('Internal Server Error: Firebase Admin DB not initialized');
+    console.error('Admin check failed: Firebase Admin DB not initialized');
+    const err = new Error('Service temporarily unavailable');
     err.status = 500;
     throw err;
   }
 
   if (!decoded.email || decoded.email_verified !== true) {
-    const err = new Error('Forbidden: Verified email required');
+    console.error('Admin check failed: Missing or unverified email for uid:', decoded.uid);
+    const err = new Error('Forbidden');
     err.status = 403;
     throw err;
   }
 
   const adminsSnap = await adminDb.collection('settings').doc('admins').get();
   if (!adminsSnap.exists) {
-    const err = new Error('Forbidden: Admins settings document not found');
+    console.error('Admin check failed: Admins settings document not found');
+    const err = new Error('Forbidden');
     err.status = 403;
     throw err;
   }
@@ -65,7 +71,8 @@ export async function requireAdmin(req) {
   const lowerEmails = Array.isArray(allowedEmails) ? allowedEmails.map(e => String(e).toLowerCase()) : [];
 
   if (!lowerEmails.includes(decoded.email.toLowerCase())) {
-    const err = new Error('Forbidden: Admin access required');
+    console.error('Admin check failed: Email not in admin allowlist:', decoded.email);
+    const err = new Error('Forbidden');
     err.status = 403;
     throw err;
   }

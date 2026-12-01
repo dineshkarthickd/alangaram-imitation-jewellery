@@ -34,7 +34,8 @@ export default async function handler(req, res) {
     const key_id = process.env.RAZORPAY_KEY_ID;
     const key_secret = process.env.RAZORPAY_KEY_SECRET;
     if (!key_id || !key_secret) {
-      return res.status(500).json({ error: 'Payment gateway configuration error' });
+      console.error('admin-confirm-payment: Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET');
+      return res.status(500).json({ error: 'Payment service unavailable' });
     }
 
     // 1. Fetch the order from Firestore
@@ -115,8 +116,9 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('admin-confirm-payment error:', error);
-    return res.status(error.status || 500).json({
-      error: error.message || 'Internal Server Error'
+    const status = error.status || 500;
+    return res.status(status).json({
+      error: status < 500 ? (error.message || 'Request failed') : 'Internal server error'
     });
   }
 }

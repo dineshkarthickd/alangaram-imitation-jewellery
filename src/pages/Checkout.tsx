@@ -332,6 +332,18 @@ const Checkout = () => {
           }
         }
 
+        const parseJsonResponse = async (res: Response) => {
+          const contentType = res.headers.get('content-type') || '';
+          if (!contentType.includes('application/json')) {
+            throw new Error('Server busy, please try again');
+          }
+          try {
+            return await res.json();
+          } catch {
+            throw new Error('Server busy, please try again');
+          }
+        };
+
         // Create order session on backend with server-computed amount
         const idToken = await currentUser.getIdToken();
         const response = await fetch('/api/razorpay', {
@@ -345,7 +357,7 @@ const Checkout = () => {
           })
         });
 
-        const data = await response.json();
+        const data = await parseJsonResponse(response);
         
         if (response.ok && data.alreadyPaid) {
           fireSuccessConfetti();
@@ -411,7 +423,7 @@ const Checkout = () => {
                   })
                 });
                 
-                const verifyData = await verifyRes.json();
+                const verifyData = await parseJsonResponse(verifyRes);
                 
                 if (verifyRes.ok && verifyData.success) {
                   paymentSuccessOccurred = true;
@@ -498,7 +510,8 @@ const Checkout = () => {
           setLoading(false);
           rzp1.open();
         } else {
-          throw new Error(data.error || data.message || "Failed to initialize Razorpay");
+          const rawErr = data?.error?.description || (typeof data?.error === 'string' ? data.error : null) || data?.message;
+          throw new Error(rawErr || 'Payment could not be started');
         }
       } catch (paymentError: any) {
         console.error("Payment Gateway Error:", paymentError);

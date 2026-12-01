@@ -4,7 +4,8 @@ import { sendOrderEmail, sendTelegramOrderAlert, sendTelegramIssueAlert } from '
 
 export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayPaymentId, paidAmountPaise, source, expectedUserId }) {
   if (!adminDb) {
-    const err = new Error('Database unavailable');
+    console.error('confirmOrder: adminDb is not initialized');
+    const err = new Error('Service temporarily unavailable');
     err.status = 500;
     throw err;
   }
@@ -12,7 +13,8 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
   const key_id = process.env.RAZORPAY_KEY_ID;
   const key_secret = process.env.RAZORPAY_KEY_SECRET;
   if (!key_id || !key_secret) {
-    const err = new Error('Payment gateway configuration error');
+    console.error('confirmOrder: Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET');
+    const err = new Error('Payment service unavailable');
     err.status = 500;
     throw err;
   }

@@ -37,7 +37,7 @@ export default async function handler(req, res) {
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
   if (!webhookSecret) {
     console.error("Missing RAZORPAY_WEBHOOK_SECRET in environment variables");
-    return res.status(500).json({ error: 'Webhook secret not configured' });
+    return res.status(500).json({ error: 'Service unavailable' });
   }
 
   let rawBodyBuf;
@@ -170,7 +170,7 @@ export default async function handler(req, res) {
         }
 
         if (!confErr.status || confErr.status >= 500) {
-          return res.status(500).json({ error: confErr.message || 'Internal server error confirming order' });
+          return res.status(500).json({ error: 'Internal server error' });
         }
 
         return res.status(200).json({ received: true });

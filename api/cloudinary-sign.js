@@ -18,7 +18,7 @@ export default async function handler(req, res) {
 
   if (!cloudName || !apiKey || !apiSecret) {
     console.error("Missing Cloudinary configuration (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET)");
-    return res.status(500).json({ error: 'Cloudinary configuration error' });
+    return res.status(500).json({ error: 'Upload service unavailable' });
   }
 
   const timestamp = Math.round(new Date().getTime() / 1000);

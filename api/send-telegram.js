@@ -36,7 +36,7 @@ export default async function handler(req, res) {
 
     if (!botToken || !chatId) {
       return res.status(400).json({
-        error: 'Missing Telegram credentials. Please configure them in the Admin Dashboard or Vercel Environment Variables.'
+        error: 'Telegram credentials are not configured'
       });
     }
 
@@ -61,6 +61,9 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true, message: 'Test message sent successfully!' });
   } catch (error) {
     console.error('Telegram Server Error:', error);
-    return res.status(500).json({ error: error.message || 'Failed to send telegram notification' });
+    const status = error.status && error.status < 500 ? error.status : 500;
+    return res.status(status).json({
+      error: status < 500 ? error.message : 'Failed to send telegram notification'
+    });
   }
 }

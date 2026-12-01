@@ -17,7 +17,8 @@ export default async function handler(req, res) {
   }
 
   if (!adminDb) {
-    return res.status(500).json({ error: 'Database service unavailable' });
+    console.error('order-event: adminDb is not initialized');
+    return res.status(500).json({ error: 'Service temporarily unavailable' });
   }
 
   const { firebase_order_id, event, detail } = req.body || {};
@@ -110,6 +111,9 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true, event });
   } catch (err) {
     console.error('Error handling order-event:', err);
-    return res.status(err.status || 500).json({ error: err.message || 'Failed to record event' });
+    const status = err.status || 500;
+    return res.status(status).json({
+      error: status < 500 ? (err.message || 'Request failed') : 'Internal server error'
+    });
   }
 }

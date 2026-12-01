@@ -17,7 +17,8 @@ export default async function handler(req, res) {
   }
 
   if (!adminDb) {
-    return res.status(500).json({ error: 'Database unavailable' });
+    console.error('razorpay handler: adminDb is not initialized');
+    return res.status(500).json({ error: 'Service temporarily unavailable' });
   }
 
   const { firebase_order_id } = req.body || {};
@@ -109,7 +110,7 @@ export default async function handler(req, res) {
     const key_secret = process.env.RAZORPAY_KEY_SECRET;
     if (!key_id || !key_secret) {
       console.error("Razorpay API keys are missing in Environment Variables");
-      return res.status(500).json({ error: 'Payment gateway configuration error' });
+      return res.status(500).json({ error: 'Payment service unavailable' });
     }
 
     // Check every ID in order.razorpayOrderIds (and order.razorpayOrderId)

@@ -139,8 +139,9 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('admin-cancel-order error:', error);
-    return res.status(error.status || 500).json({
-      error: error.message || 'Internal Server Error'
+    const status = error.status || 500;
+    return res.status(status).json({
+      error: status < 500 ? (error.message || 'Request failed') : 'Internal server error'
     });
   }
 }
