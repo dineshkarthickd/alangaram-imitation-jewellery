@@ -70,8 +70,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsWelcomeMounted(true);
         setTimeout(() => setIsWelcomeVisible(true), 10);
       }
-    } catch (error) {
-      console.error('Error signing in with Google:', error);
+    } catch (error: any) {
+      if (error?.code !== 'auth/popup-closed-by-user') {
+        console.error('Error signing in with Google:', error);
+      }
       throw error;
     }
   };
@@ -148,7 +150,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
-      if (user?.email) {
+      if (!user) {
+        try {
+          localStorage.removeItem(LAST_ACTIVE_KEY);
+        } catch {}
+        setIsAdmin(false);
+      } else if (user.email) {
         const adminStatus = await resolveAdminStatus(user);
         if (auth.currentUser?.uid !== user.uid) {
           return;
