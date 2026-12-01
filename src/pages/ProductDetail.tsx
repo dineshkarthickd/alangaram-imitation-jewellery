@@ -162,7 +162,7 @@ const ProductDetail = () => {
         {/* DESKTOP: Image Gallery Side */}
         <div className="hidden md:flex w-full md:w-1/2 lg:w-[45%] flex-row gap-6 justify-start">
           {/* Thumbnails */}
-          <div className="flex flex-col gap-3 w-[85px] overflow-y-auto no-scrollbar">
+          <div data-lenis-prevent className="flex flex-col gap-3 w-[85px] overflow-y-auto no-scrollbar">
             {product.images.map((img: string, idx: number) => (
               <button 
                 key={idx}
