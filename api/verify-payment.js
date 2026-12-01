@@ -44,27 +44,36 @@ export default async function handler(req, res) {
 
     // 2. Fetch Razorpay payment details to verify amount, order_id, and status
     const key_id = process.env.RAZORPAY_KEY_ID;
-    if (key_id && secret) {
-      try {
-        const rzpPayRes = await fetch(`https://api.razorpay.com/v1/payments/${razorpay_payment_id}`, {
-          headers: {
-            'Authorization': 'Basic ' + Buffer.from(key_id + ':' + secret).toString('base64')
-          }
-        });
-        if (rzpPayRes.ok) {
-          paymentData = await rzpPayRes.json();
-          if (paymentData.order_id !== razorpay_order_id) {
-            return res.status(400).json({ error: 'Payment order_id mismatch' });
-          }
-          if (paymentData.status !== 'captured' && paymentData.status !== 'authorized') {
-            return res.status(400).json({ error: `Payment not captured or authorized (status: ${paymentData.status})` });
-          }
-        } else {
-          console.warn('Could not fetch Razorpay payment for extra verification:', rzpPayRes.status);
-        }
-      } catch (rzpErr) {
-        console.warn('Razorpay payment fetch error:', rzpErr.message);
+    if (!key_id) {
+      console.error("Missing RAZORPAY_KEY_ID");
+      return res.status(500).json({ error: 'Payment service unavailable' });
+    }
+
+    try {
+      const rzpPayRes = await fetch(`https://api.razorpay.com/v1/payments/${razorpay_payment_id}`, {
+        headers: {
+          'Authorization': 'Basic ' + Buffer.from(key_id + ':' + secret).toString('base64')
+        },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!rzpPayRes.ok) {
+        console.warn('Could not fetch Razorpay payment for verification:', rzpPayRes.status);
+        return res.status(503).json({ error: 'Verification delayed' });
       }
+      paymentData = await rzpPayRes.json();
+    } catch (rzpErr) {
+      console.warn('Razorpay payment fetch error:', rzpErr.message);
+      return res.status(503).json({ error: 'Verification delayed' });
+    }
+
+    if (paymentData.order_id !== razorpay_order_id) {
+      return res.status(400).json({ error: 'Payment order_id mismatch' });
+    }
+    if (paymentData.status === 'authorized') {
+      return res.status(202).json({ pending: true });
+    }
+    if (paymentData.status !== 'captured') {
+      return res.status(400).json({ error: `Payment not captured (status: ${paymentData.status})` });
     }
 
     // 3. Confirm order using shared helper
@@ -72,7 +81,7 @@ export default async function handler(req, res) {
       firebaseOrderId: firebase_order_id,
       razorpayOrderId: razorpay_order_id,
       razorpayPaymentId: razorpay_payment_id,
-      paidAmountPaise: paymentData ? paymentData.amount : undefined,
+      paidAmountPaise: paymentData.amount,
       source: 'client-verify',
       expectedUserId: decoded.uid
     });

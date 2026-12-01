@@ -96,27 +96,36 @@ export default async function handler(req, res) {
         if (checkRes.ok) {
           const checkData = await checkRes.json();
           if (checkData.status === 'paid') {
-            const paymentsRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}/payments`, {
-              headers: { 'Authorization': authHeader }
-            });
-            if (paymentsRes.ok) {
-              const paymentsData = await paymentsRes.json();
-              const paymentList = Array.isArray(paymentsData.items) ? paymentsData.items : [];
-              const capturedPayment = paymentList.find(p => p.status === 'captured') || paymentList[0];
-              if (capturedPayment) {
-                await confirmOrder({
-                  firebaseOrderId: firebase_order_id,
-                  razorpayOrderId: rzpId,
-                  razorpayPaymentId: capturedPayment.id,
-                  paidAmountPaise: capturedPayment.amount,
-                  source: 'reconcile'
-                });
-                return res.status(200).json({
-                  alreadyPaid: true,
-                  orderId: order.orderId
-                });
+            let capturedPayment = null;
+            try {
+              const paymentsRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}/payments`, {
+                headers: { 'Authorization': authHeader },
+                signal: AbortSignal.timeout(8000)
+              });
+              if (paymentsRes.ok) {
+                const paymentsData = await paymentsRes.json();
+                const paymentList = Array.isArray(paymentsData.items) ? paymentsData.items : [];
+                capturedPayment = paymentList.find(p => p.status === 'captured') || null;
               }
+            } catch (payFetchErr) {
+              console.warn('Failed to fetch payments for paid Razorpay order:', payFetchErr.message);
             }
+            if (!capturedPayment) {
+              return res.status(503).json({
+                error: 'Payment status check failed, please retry in a minute'
+              });
+            }
+            await confirmOrder({
+              firebaseOrderId: firebase_order_id,
+              razorpayOrderId: rzpId,
+              razorpayPaymentId: capturedPayment.id,
+              paidAmountPaise: capturedPayment.amount,
+              source: 'reconcile'
+            });
+            return res.status(200).json({
+              alreadyPaid: true,
+              orderId: order.orderId
+            });
           } else {
             inspectedOrders.push(checkData);
           }

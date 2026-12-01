@@ -526,7 +526,9 @@ const Checkout = () => {
                 
                 const verifyData = await parseJsonResponse(verifyRes);
                 
-                if (verifyRes.ok && verifyData.success) {
+                if (verifyRes.status === 202 || verifyData.pending) {
+                  markVerificationPending(firebaseOrderId, orderId, 'Payment authorized, awaiting capture');
+                } else if (verifyRes.ok && verifyData.success) {
                   paymentSuccessOccurred = true;
                   try {
                     sessionStorage.removeItem('alangaram_pending_order');
