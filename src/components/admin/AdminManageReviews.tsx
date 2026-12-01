@@ -60,7 +60,13 @@ const AdminManageReviews = () => {
       await updateDoc(doc(db, 'products', productId, 'reviews', reviewId), {
         isHidden: !currentHidden
       });
-      setAllReviews(prev => prev.map(r => r.reviewId === reviewId ? { ...r, isHidden: !currentHidden } : r));
+      setAllReviews(prev =>
+        prev.map(r =>
+          r.productId === productId && r.reviewId === reviewId
+            ? { ...r, isHidden: !currentHidden }
+            : r
+        )
+      );
     } catch (error) {
       console.error("Error updating review visibility:", error);
       setGlobalError("Failed to update review visibility.");
@@ -79,7 +85,9 @@ const AdminManageReviews = () => {
 
     try {
       await deleteDoc(doc(db, 'products', deleteConfirm.productId, 'reviews', deleteConfirm.id));
-      setAllReviews(prev => prev.filter(r => r.reviewId !== deleteConfirm.id));
+      setAllReviews(prev =>
+        prev.filter(r => !(r.productId === deleteConfirm.productId && r.reviewId === deleteConfirm.id))
+      );
       setDeleteConfirm(null);
     } catch (error) {
       console.error("Error deleting review:", error);
@@ -115,12 +123,15 @@ const AdminManageReviews = () => {
         </div>
       ) : (
         <div className="space-y-4">
-          {allReviews.map((review) => (
-            <div key={review.reviewId} className={`p-4 md:p-5 rounded-xl border transition-all min-w-0 ${review.isHidden ? 'bg-charcoal/5 border-charcoal/10 opacity-70' : 'bg-white border-charcoal/5 shadow-sm'}`}>
+          {allReviews.map((review) => {
+            const reviewDate = review.createdAt?.toDate?.() ?? new Date(review.createdAt);
+            const dateStr = isNaN(reviewDate.getTime()) ? 'N/A' : reviewDate.toLocaleDateString('en-IN');
+            return (
+            <div key={`${review.productId}/${review.reviewId}`} className={`p-4 md:p-5 rounded-xl border transition-all min-w-0 ${review.isHidden ? 'bg-charcoal/5 border-charcoal/10 opacity-70' : 'bg-white border-charcoal/5 shadow-sm'}`}>
               <div className="flex flex-col md:flex-row justify-between items-start mb-3 gap-2 min-w-0">
                 <div className="min-w-0">
                   <p className="text-[12px] md:text-sm font-bold text-charcoal truncate">{review.productName}</p>
-                  <p className="text-[10px] md:text-xs text-charcoal/50 mt-1 truncate">Review by <span className="font-semibold text-charcoal/80">{review.userName}</span> on {new Date(review.createdAt).toLocaleDateString()}</p>
+                  <p className="text-[10px] md:text-xs text-charcoal/50 mt-1 truncate">Review by <span className="font-semibold text-charcoal/80">{review.userName}</span> on {dateStr}</p>
                 </div>
                 <div className="flex items-center gap-1 min-w-0">
                   {[...Array(5)].map((_, i) => (
@@ -152,7 +163,8 @@ const AdminManageReviews = () => {
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
