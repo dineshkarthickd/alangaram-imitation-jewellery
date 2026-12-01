@@ -10,7 +10,7 @@ import AdminManageOrders from '../components/admin/AdminManageOrders';
 import AdminManageReviews from '../components/admin/AdminManageReviews';
 import AdminStoreSettings from '../components/admin/AdminStoreSettings';
 import AdminInvoiceSettings from '../components/admin/AdminInvoiceSettings';
-import { isLowStock } from '../utils/inventory';
+import { needsRestocking } from '../utils/inventory';
 
 const AdminDashboard = () => {
   const { loading: authLoading, isAdmin } = useAuth();
@@ -24,7 +24,7 @@ const AdminDashboard = () => {
     const fetchLowStock = async () => {
       try {
         const snap = await getDocs(collection(db, 'products'));
-        const count = snap.docs.filter(d => isLowStock(d.data())).length;
+        const count = snap.docs.filter(d => needsRestocking(d.data())).length;
         setLowStockCount(count);
       } catch (err) {
         console.error("Failed to fetch low stock count on dashboard load:", err);

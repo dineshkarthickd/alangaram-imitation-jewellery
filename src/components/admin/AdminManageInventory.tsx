@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { collection, query, orderBy, getDocs, doc, deleteDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { AlertTriangle, Loader2, PackageOpen, ArrowLeft, Edit2, Trash2, Search, ChevronDown, Archive, RotateCcw } from 'lucide-react';
-import { isLowStock } from '../../utils/inventory';
+import { isLowStock, needsRestocking } from '../../utils/inventory';
 import { isPaymentNotCompleted } from '../../utils/orders';
 
 interface AdminManageInventoryProps {
@@ -51,8 +51,8 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
   }, []);
 
   useEffect(() => {
-    const lowCount = productsList.filter(isLowStock).length;
-    setLowStockCount(lowCount);
+    const restockCount = productsList.filter(needsRestocking).length;
+    setLowStockCount(restockCount);
   }, [productsList, setLowStockCount]);
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -147,13 +147,13 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
     }
   };
 
-  const lowStockCount = productsList.filter(isLowStock).length;
+  const lowStockCount = productsList.filter(needsRestocking).length;
 
   const displayedProducts = productsList.filter(p => {
     let matchesStock = true;
-    if (stockFilter === 'out') matchesStock = Number(p.stock) <= 0;
+    if (stockFilter === 'out') matchesStock = !p.archived && Number(p.stock) <= 0;
     if (stockFilter === 'low') matchesStock = isLowStock(p);
-    if (stockFilter === 'active') matchesStock = Number(p.stock) >= 3;
+    if (stockFilter === 'active') matchesStock = !p.archived && Number(p.stock) >= 3;
     
     let matchesCategory = true;
     if (categoryFilter !== 'all') {
