@@ -152,7 +152,7 @@ export async function sendTelegramOrderAlert(order) {
 <b>Order ID:</b> ${escapeTelegramHtml(order.orderId || 'N/A')}
 <b>Customer:</b> ${escapeTelegramHtml(cInfo.name || 'N/A')}
 <b>Mobile Number:</b> ${escapeTelegramHtml(cInfo.phone || 'N/A')}
-<b>Email:</b> ${escapeTelegramHtml(cInfo.email || 'N/A')}
+<b>Email:</b> ${escapeTelegramHtml(order.accountEmail || cInfo.email || 'N/A')}
 <b>Address:</b> ${escapeTelegramHtml(cInfo.address || 'N/A')}
 <b>District:</b> ${escapeTelegramHtml(cInfo.district || 'N/A')}
 <b>State:</b> ${escapeTelegramHtml(cInfo.state || 'N/A')}
@@ -231,7 +231,7 @@ export async function sendTelegramIssueAlert(order, reason, detail) {
 <b>Detail:</b> ${escapeTelegramHtml(String(detail || 'N/A'))}
 <b>Customer:</b> ${escapeTelegramHtml(String(cInfo.name || 'N/A'))}
 <b>Phone:</b> ${phoneMarkup}
-<b>Email:</b> ${escapeTelegramHtml(String(cInfo.email || 'N/A'))}
+<b>Email:</b> ${escapeTelegramHtml(String(order.accountEmail || cInfo.email || 'N/A'))}
 <b>Amount:</b> ₹${totalAmount}
 
 <b>Items:</b>
