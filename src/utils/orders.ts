@@ -21,7 +21,7 @@ export const getOrderAgeMs = (order: any): number => {
 export const isPaymentNotCompleted = (order: any): boolean => {
   if (!order) return false;
   const isUnpaid = !order.transactionId;
-  const isPendingOrFailed = ['Pending Payment', 'Payment Cancelled', 'Payment Failed'].includes(order.status);
+  const isPendingOrFailed = ['Pending Payment', 'Payment Cancelled', 'Payment Failed', 'Payment Timeout'].includes(order.status);
   if (!isUnpaid || !isPendingOrFailed) return false;
   return getOrderAgeMs(order) > PAYMENT_TIMEOUT_MS;
 };

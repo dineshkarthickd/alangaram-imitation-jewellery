@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, getDocs, startAfter, where, updateDoc, runTransaction, serverTimestamp, arrayUnion, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
-import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search, AlertCircle } from 'lucide-react';
+import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search, AlertCircle, X } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parsePrice, formatPrice } from '../../utils/price';
@@ -43,6 +43,18 @@ const fetchProductSkus = async (items: any[]): Promise<Record<string, string>> =
   return skuMap;
 };
 
+const CONFIRMABLE_STATUSES = ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'];
+
+const formatConfirmedBy = (confirmedBy?: string): string => {
+  switch (confirmedBy) {
+    case 'client-verify': return 'Customer payment';
+    case 'webhook': return 'Razorpay webhook';
+    case 'reconcile': return 'Auto-reconcile';
+    case 'manual-admin': return 'Manual by admin';
+    default: return confirmedBy || '';
+  }
+};
+
 const AdminManageOrders = () => {
   const { currentUser } = useAuth();
   const [adminOrders, setAdminOrders] = useState<any[]>([]);
@@ -81,6 +93,21 @@ const AdminManageOrders = () => {
     });
     return () => { active = false; };
   }, [selectedOrderId]);
+  useEffect(() => {
+    setShowManualPayForm(false);
+    setManualPaymentId('');
+    setManualPayError(null);
+    setGlobalError(null);
+  }, [selectedOrderId]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setAgeTick(t => t + 1);
+    }, 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const [, setAgeTick] = useState(0);
   const [successPopup, setSuccessPopup] = useState<string | null>(null);
   const [showManualPayForm, setShowManualPayForm] = useState(false);
   const [manualPaymentId, setManualPaymentId] = useState('');
@@ -90,7 +117,8 @@ const AdminManageOrders = () => {
   const [cancelling, setCancelling] = useState(false);
   const [deliverConfirmOpen, setDeliverConfirmOpen] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
-  const [refundNotice, setRefundNotice] = useState<{ note?: string | null; stockNote?: string | null; paymentId?: string } | null>(null);
+  const [resolvingAttention, setResolvingAttention] = useState(false);
+  const [refundNotice, setRefundNotice] = useState<{ note?: string | null; stockNote?: string | null; skippedProductIds?: string[]; paymentId?: string } | null>(null);
 
   const executeStatusTransition = async (targetStatus: string) => {
     if (!selectedAdminOrder || updatingStatus) return;
@@ -406,51 +434,64 @@ const AdminManageOrders = () => {
 
       // @ts-ignore
       const finalY = docPdf.lastAutoTable.finalY || currentY + 20;
+      const pageHeight = docPdf.internal.pageSize.getHeight();
+      let footerY = finalY;
+      if (finalY + 40 > pageHeight) {
+        docPdf.addPage();
+        footerY = 20;
+      }
 
       // Total
       docPdf.setFontSize(10);
       docPdf.setFont('helvetica', 'bold');
       // @ts-ignore
-      docPdf.text('TOTAL:', 14, finalY + 6);
+      docPdf.text('TOTAL:', 14, footerY + 6);
       
       const totalNum = parsePrice(order.totalAmount);
-      docPdf.text(`Rs. ${totalNum.toLocaleString('en-IN')}`, pageWidth - 14, finalY + 6, { align: 'right' });
+      docPdf.text(`Rs. ${totalNum.toLocaleString('en-IN')}`, pageWidth - 14, footerY + 6, { align: 'right' });
       
-      docPdf.line(14, finalY + 8, pageWidth - 14, finalY + 8);
+      docPdf.line(14, footerY + 8, pageWidth - 14, footerY + 8);
 
       // Left Footer (Notes & Policy)
       docPdf.setFontSize(9);
       docPdf.setFont('helvetica', 'bold');
-      docPdf.text('Thank you for shopping with us!', 14, finalY + 16);
+      docPdf.text('Thank you for shopping with us!', 14, footerY + 16);
       docPdf.setFontSize(8);
       docPdf.setFont('helvetica', 'normal');
       docPdf.setTextColor(100, 100, 100);
-      docPdf.text('Note: We do not offer returns. In case of damaged products,', 14, finalY + 22);
-      docPdf.text('please contact us via WhatsApp within 24 hours of delivery.', 14, finalY + 26);
+      docPdf.text('Note: We do not offer returns. In case of damaged products,', 14, footerY + 22);
+      docPdf.text('please contact us via WhatsApp within 24 hours of delivery.', 14, footerY + 26);
       docPdf.setTextColor(0, 0, 0);
       
       docPdf.setFont('helvetica', 'bold');
-      docPdf.text('Website: alangaramimitationjewellery.vercel.app', 14, finalY + 32);
+      docPdf.text('Website: alangaramimitationjewellery.vercel.app', 14, footerY + 32);
 
       // Signatory (Right)
       docPdf.setFontSize(10);
       docPdf.setFont('helvetica', 'bold');
-      docPdf.text(`For ${businessName}:`, pageWidth - 14, finalY + 20, { align: 'right' });
+      docPdf.text(`For ${businessName}:`, pageWidth - 14, footerY + 20, { align: 'right' });
       docPdf.setFont('helvetica', 'normal');
-      docPdf.text(signatoryName, pageWidth - 14, finalY + 26, { align: 'right' });
+      docPdf.text(signatoryName, pageWidth - 14, footerY + 26, { align: 'right' });
 
       // Save
       docPdf.save(`Invoice_${order.orderId || 'Download'}.pdf`);
 
       // Mark as downloaded in Firestore
       if (!order.invoiceDownloaded) {
-        await updateDoc(doc(db, 'orders', order.id), { invoiceDownloaded: true });
-        setAdminOrders(prev => prev.map(o => o.id === order.id ? { ...o, invoiceDownloaded: true } : o));
-        setSelectedAdminOrder({ ...order, invoiceDownloaded: true });
+        try {
+          await updateDoc(doc(db, 'orders', order.id), { invoiceDownloaded: true });
+          setAdminOrders(prev => prev.map(o => o.id === order.id ? { ...o, invoiceDownloaded: true } : o));
+          setOlderOrders(prev => prev.map(o => o.id === order.id ? { ...o, invoiceDownloaded: true } : o));
+          setSearchedOrders(prev => prev.map(o => o.id === order.id ? { ...o, invoiceDownloaded: true } : o));
+          setSelectedAdminOrder((prev: any) => (prev && prev.id === order.id ? { ...prev, invoiceDownloaded: true } : prev));
+        } catch (flagErr) {
+          console.error('Invoice downloaded, but failed to update invoiceDownloaded flag:', flagErr);
+          setGlobalError('Invoice downloaded, but failed to update download status.');
+        }
       }
 
-    } catch {
-      console.error("Error generating invoice");
+    } catch (err) {
+      console.error("Error generating invoice:", err);
       alert("Failed to generate PDF. Check console.");
     }
   };
@@ -548,10 +589,11 @@ const AdminManageOrders = () => {
         throw new Error(data.error || 'Failed to cancel order');
       }
 
-      if (data.refundNote || data.stockNote) {
+      if (data.refundNote || data.stockNote || (Array.isArray(data.skippedProductIds) && data.skippedProductIds.length > 0)) {
         setRefundNotice({
           note: data.refundNote || null,
           stockNote: data.stockNote || null,
+          skippedProductIds: Array.isArray(data.skippedProductIds) ? data.skippedProductIds : [],
           paymentId: data.transactionId
         });
       } else {
@@ -566,7 +608,30 @@ const AdminManageOrders = () => {
     }
   };
 
+  const handleMarkAttentionResolved = async () => {
+    if (!selectedAdminOrder || resolvingAttention) return;
+    const orderId = selectedAdminOrder.id;
+    setResolvingAttention(true);
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        attentionResolvedAt: serverTimestamp()
+      });
+      const resolvedStamp = new Date();
+      setAdminOrders(prev => prev.map(o => (o.id === orderId ? { ...o, attentionResolvedAt: resolvedStamp } : o)));
+      setOlderOrders(prev => prev.map(o => (o.id === orderId ? { ...o, attentionResolvedAt: resolvedStamp } : o)));
+      setSearchedOrders(prev => prev.map(o => (o.id === orderId ? { ...o, attentionResolvedAt: resolvedStamp } : o)));
+      setSelectedAdminOrder((prev: any) => (prev && prev.id === orderId ? { ...prev, attentionResolvedAt: resolvedStamp } : prev));
+      setSuccessPopup('Order marked as resolved.');
+    } catch (err) {
+      console.error('Failed to mark order resolved:', err);
+      setGlobalError('Failed to mark order as resolved.');
+    } finally {
+      setResolvingAttention(false);
+    }
+  };
+
   const needsAttention = (order: any): boolean => {
+    if (order?.attentionResolvedAt) return false;
     return Boolean(
       order.paymentMismatch ||
       (Array.isArray(order.paymentMismatches) && order.paymentMismatches.length > 0) ||
@@ -613,7 +678,7 @@ const AdminManageOrders = () => {
         )}
         {order.confirmedBy && (
           <span className="bg-gray-100 text-gray-700 border border-gray-200 px-2 py-0.5 rounded text-[10px]">
-            {order.confirmedBy}
+            {formatConfirmedBy(order.confirmedBy)}
           </span>
         )}
         <span className={`px-2 py-0.5 rounded text-[10px] md:text-xs font-semibold border ${colorClass}`}>
@@ -736,8 +801,16 @@ const AdminManageOrders = () => {
       )}
 
       {globalError && (
-        <div className="mb-8 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-3 text-red-700 shadow-sm min-w-0">
+        <div className="mb-8 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center justify-between gap-3 text-red-700 shadow-sm min-w-0">
           <p className="font-medium text-[10px] md:text-sm">{globalError}</p>
+          <button
+            type="button"
+            onClick={() => setGlobalError(null)}
+            aria-label="Dismiss error"
+            className="text-red-500 hover:text-red-700 p-1 rounded transition-colors flex-shrink-0"
+          >
+            <X size={16} />
+          </button>
         </div>
       )}
 
@@ -751,7 +824,7 @@ const AdminManageOrders = () => {
             </button>
             
             <div className="flex items-center gap-2">
-              {!selectedAdminOrder.transactionId && !showManualPayForm && (
+              {!selectedAdminOrder.transactionId && CONFIRMABLE_STATUSES.includes(selectedAdminOrder.status) && !showManualPayForm && (
                 <button 
                   onClick={() => {
                     setShowManualPayForm(true);
@@ -824,9 +897,19 @@ const AdminManageOrders = () => {
 
           {needsAttention(selectedAdminOrder) && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-4 md:p-5 text-red-900 space-y-3">
-              <div className="flex items-center gap-2 font-bold text-red-800 text-sm md:text-base">
-                <AlertCircle size={20} className="text-red-600 flex-shrink-0" />
-                <span>Action Required: Order Needs Attention</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-red-800 text-sm md:text-base">
+                  <AlertCircle size={20} className="text-red-600 flex-shrink-0" />
+                  <span>Action Required: Order Needs Attention</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={resolvingAttention}
+                  onClick={handleMarkAttentionResolved}
+                  className="bg-white hover:bg-red-100 text-red-800 border border-red-300 px-3 py-1 rounded text-xs font-semibold transition-colors disabled:opacity-50"
+                >
+                  {resolvingAttention ? 'Resolving...' : 'Mark resolved'}
+                </button>
               </div>
 
               {(selectedAdminOrder.paymentMismatch || (Array.isArray(selectedAdminOrder.paymentMismatches) && selectedAdminOrder.paymentMismatches.length > 0)) && (() => {
@@ -933,18 +1016,18 @@ const AdminManageOrders = () => {
                     {selectedAdminOrder.transactionId || 'Unpaid'}
                   </p>
                   {!selectedAdminOrder.transactionId && (
-                    <span className="bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded text-[9px] font-bold">
+                    <span className="bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded text-[9px] font-bold">
                       UNPAID
                     </span>
                   )}
                   {selectedAdminOrder.manuallyVerified && (
-                    <span className="bg-purple-100 text-purple-800 border border-purple-200 px-1.5 py-0.2 rounded text-[9px] font-semibold">
+                    <span className="bg-purple-100 text-purple-800 border border-purple-200 px-1.5 py-0.5 rounded text-[9px] font-semibold">
                       Manually verified
                     </span>
                   )}
                   {selectedAdminOrder.confirmedBy && (
-                    <span className="bg-gray-100 text-gray-700 border border-gray-200 px-1.5 py-0.2 rounded text-[9px]">
-                      {selectedAdminOrder.confirmedBy}
+                    <span className="bg-gray-100 text-gray-700 border border-gray-200 px-1.5 py-0.5 rounded text-[9px]">
+                      {formatConfirmedBy(selectedAdminOrder.confirmedBy)}
                     </span>
                   )}
                 </div>
@@ -1069,6 +1152,7 @@ const AdminManageOrders = () => {
                 <p className="font-medium text-[#C4A47C] mb-3 text-sm md:text-base">Order Tracking</p>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <input 
+                    key={selectedAdminOrder.id}
                     type="text" 
                     id="trackingInput"
                     placeholder="Enter Courier Tracking ID or Link" 
@@ -1079,10 +1163,11 @@ const AdminManageOrders = () => {
                     onClick={async () => {
                       const val = (document.getElementById('trackingInput') as HTMLInputElement).value;
                       try {
-                        const { doc, updateDoc } = await import('firebase/firestore');
                         await updateDoc(doc(db, 'orders', selectedAdminOrder.id), { trackingId: val });
                         const updatedOrder = { ...selectedAdminOrder, trackingId: val };
                         setAdminOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
+                        setOlderOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
+                        setSearchedOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
                         setSelectedAdminOrder(updatedOrder);
                         setSuccessPopup('Tracking ID saved successfully!');
                       } catch {
@@ -1240,6 +1325,11 @@ const AdminManageOrders = () => {
               {refundNotice.stockNote && (
                 <p className="font-semibold text-red-800 bg-red-50 border border-red-200 rounded p-2">
                   ⚠️ {refundNotice.stockNote}
+                </p>
+              )}
+              {refundNotice.skippedProductIds && refundNotice.skippedProductIds.length > 0 && (
+                <p className="font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded p-2">
+                  ⚠️ Stock not restored for deleted product(s): {refundNotice.skippedProductIds.join(', ')}
                 </p>
               )}
               {refundNotice.paymentId && (
