@@ -777,10 +777,13 @@ const Checkout = () => {
                   `Hi Alangaram! I am interested in placing an international order.\n\nItems:\n${cartItems
                     .map(item => {
                       const unit = parsePrice(item.price);
+                      if (!unit) {
+                        return `• ${item.name}${item.size ? ` (Size: ${item.size})` : ''} — ${item.price} x ${item.quantity}`;
+                      }
                       const lineTotal = unit * item.quantity;
-                      return `• ${item.name}${item.size ? ` (Size: ${item.size})` : ''} — ₹${unit.toLocaleString('en-IN')} x ${item.quantity} = ₹${lineTotal.toLocaleString('en-IN')}`;
+                      return `• ${item.name}${item.size ? ` (Size: ${item.size})` : ''} — ₹${unit.toLocaleString('en-IN', { maximumFractionDigits: 2 })} x ${item.quantity} = ₹${lineTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
                     })
-                    .join('\n')}\n\nCart Total: ₹${cartTotal.toLocaleString('en-IN')}`
+                    .join('\n')}\n\nCart Total: ₹${cartTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
                 )}`}
                 target="_blank" rel="noopener noreferrer"
                 className="btn-luxury w-full py-3 md:py-4 flex items-center justify-center gap-2 md:gap-3 text-[13px] md:text-lg bg-[#25D366] border-[#25D366] text-white hover:bg-[#128C7E] hover:text-white rounded-md"
