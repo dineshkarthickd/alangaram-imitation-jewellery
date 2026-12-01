@@ -340,7 +340,7 @@ const ProductDetail = () => {
           {hasStock && product.stock < 5 && (
             <p className="text-orange-600/80 text-[10px] md:text-sm font-medium mb-4 md:mb-8 flex items-center gap-1.5 md:gap-2">
               <span className="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-orange-500 animate-pulse"></span>
-              Only {product.stock} items left in stock. Hurry!
+              Only {product.stock} {product.stock === 1 ? 'item' : 'items'} left in stock. Hurry!
             </p>
           )}
 

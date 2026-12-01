@@ -244,7 +244,7 @@ const Navbar = () => {
                 <Heart strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
                 {wishlistCount > 0 && (
                   <span className="absolute -top-1 -right-1.5 bg-charcoal text-white text-[7px] md:text-[9px] font-bold w-[12px] h-[12px] md:w-[16px] md:h-[16px] rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
-                    {wishlistCount}
+                    {wishlistCount > 9 ? '9+' : wishlistCount}
                   </span>
                 )}
               </Link>
@@ -252,7 +252,7 @@ const Navbar = () => {
                 <ShoppingBag strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
                 {cartCount > 0 && (
                   <span className="absolute -top-1 -right-1.5 bg-charcoal text-white text-[7px] md:text-[9px] font-bold w-[12px] h-[12px] md:w-[16px] md:h-[16px] rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
-                    {cartCount}
+                    {cartCount > 9 ? '9+' : cartCount}
                   </span>
                 )}
               </Link>
@@ -372,9 +372,16 @@ const Navbar = () => {
         </div>
 
         {/* Sidebar Footer Accent */}
-        <div className="p-6 bg-cream-dark mt-auto border-t border-charcoal/5">
-          <p className="text-[9px] uppercase tracking-widest font-sans text-charcoal/50 mb-1.5">Customer Care</p>
-          <span className="text-[11px] font-serif text-charcoal select-all">alangaramimitationjewellery@gmail.com</span>
+        <div className="p-6 bg-cream-dark mt-auto border-t border-charcoal/5 space-y-1.5">
+          <p className="text-[9px] uppercase tracking-widest font-sans text-charcoal/50">Customer Care</p>
+          <a href="mailto:alangaramimitationjewellery@gmail.com" className="text-[11px] font-serif text-charcoal hover:underline block break-all">
+            alangaramimitationjewellery@gmail.com
+          </a>
+          <div className="flex items-center gap-3 text-[11px] font-sans text-charcoal/80">
+            <a href="tel:+916374292001" className="hover:underline">+91 63742 92001</a>
+            <span>•</span>
+            <a href="https://wa.me/916374292001" target="_blank" rel="noopener noreferrer" className="text-[#C4A47C] hover:underline font-medium">WhatsApp</a>
+          </div>
         </div>
       </div>
     </>

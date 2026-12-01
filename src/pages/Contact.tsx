@@ -14,7 +14,9 @@ const Contact = () => {
         <div className="bg-[#FAF8F5] p-8 rounded-xl flex flex-col items-center text-center shadow-sm hover:shadow-md transition-shadow">
           <Mail className="text-[#C4A47C] mb-5" size={28} />
           <div className="text-lg font-serif text-charcoal mb-2">Email</div>
-          <div className="text-[13px] md:text-sm text-charcoal/70 font-light">alangaramimitationjewellery@gmail.com</div>
+          <a href="mailto:alangaramimitationjewellery@gmail.com" className="text-[13px] md:text-sm text-charcoal/70 font-light hover:text-charcoal transition-colors underline underline-offset-2 break-all">
+            alangaramimitationjewellery@gmail.com
+          </a>
         </div>
         
         <div className="bg-[#FAF8F5] p-8 rounded-xl flex flex-col items-center text-center shadow-sm hover:shadow-md transition-shadow">
@@ -24,7 +26,10 @@ const Contact = () => {
             </svg>
           </div>
           <div className="text-lg font-serif text-charcoal mb-2">Phone / WhatsApp</div>
-          <div className="text-[13px] md:text-sm text-charcoal/70 font-light">+91 63742 92001</div>
+          <div className="flex flex-col items-center gap-1.5 text-[13px] md:text-sm text-charcoal/70 font-light">
+            <a href="tel:+916374292001" className="hover:text-charcoal transition-colors underline underline-offset-2">+91 63742 92001</a>
+            <a href="https://wa.me/916374292001" target="_blank" rel="noopener noreferrer" className="text-xs text-[#C4A47C] hover:underline font-medium">Chat on WhatsApp</a>
+          </div>
         </div>
       </div>
     </div>

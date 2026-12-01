@@ -770,7 +770,11 @@ const Checkout = () => {
                 International orders require manual shipping calculation. Please contact us on WhatsApp to complete your order.
               </p>
               <a 
-                href={`https://wa.me/916374292001?text=Hi Alangaram! I am interested in placing an international order. My cart total is ₹${cartTotal}.`}
+                href={`https://wa.me/916374292001?text=${encodeURIComponent(
+                  `Hi Alangaram! I am interested in placing an international order.\n\nItems:\n${cartItems
+                    .map(item => `• ${item.name}${item.size ? ` (Size: ${item.size})` : ''} x${item.quantity} - ${item.price}`)
+                    .join('\n')}\n\nCart Total: ₹${cartTotal.toLocaleString('en-IN')}`
+                )}`}
                 target="_blank" rel="noopener noreferrer"
                 className="btn-luxury w-full py-3 md:py-4 flex items-center justify-center gap-2 md:gap-3 text-[13px] md:text-lg bg-[#25D366] border-[#25D366] text-white hover:bg-[#128C7E] hover:text-white rounded-md"
               >

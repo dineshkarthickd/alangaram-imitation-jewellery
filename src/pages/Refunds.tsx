@@ -25,21 +25,21 @@ const Refunds = () => {
         <div className="flex flex-col gap-3">
           <div className="text-lg md:text-xl font-serif text-charcoal">3. How to Report Damage</div>
           <div className="text-[13px] md:text-base text-charcoal/70 leading-relaxed font-light">
-            Please connect with us directly through WhatsApp at <strong>+91 63742 92001</strong> with your order details and the proof of damage. Our team will review your case directly on WhatsApp and assist you with a resolution.
+            Please connect with us directly through <a href="https://wa.me/916374292001" target="_blank" rel="noopener noreferrer" className="font-semibold text-charcoal underline underline-offset-2 hover:text-[#C4A47C]">WhatsApp</a> at <a href="tel:+916374292001" className="font-semibold text-charcoal hover:underline">+91 63742 92001</a> with your order details and the proof of damage. Our team will review your case directly on WhatsApp and assist you with a resolution.
           </div>
         </div>
 
         <div className="flex flex-col gap-3">
           <div className="text-lg md:text-xl font-serif text-charcoal">4. Order Cancellation</div>
           <div className="text-[13px] md:text-base text-charcoal/70 leading-relaxed font-light">
-            Orders can be cancelled before dispatch by contacting us directly on WhatsApp at <strong>+91 63742 92001</strong> with your order details. Once dispatched, orders cannot be cancelled.
+            Orders can be cancelled before dispatch by contacting us directly on <a href="https://wa.me/916374292001" target="_blank" rel="noopener noreferrer" className="font-semibold text-charcoal underline underline-offset-2 hover:text-[#C4A47C]">WhatsApp</a> at <a href="tel:+916374292001" className="font-semibold text-charcoal hover:underline">+91 63742 92001</a> with your order details. Once dispatched, orders cannot be cancelled.
           </div>
         </div>
 
         <div className="flex flex-col gap-3">
           <div className="text-lg md:text-xl font-serif text-charcoal">5. Failed Payments</div>
           <div className="text-[13px] md:text-base text-charcoal/70 leading-relaxed font-light">
-            If money is debited from your account during checkout but your order is not confirmed, the amount is automatically refunded by your bank or Razorpay within 5–7 working days. If you need any help, please contact us on WhatsApp with your Razorpay Payment ID.
+            If money is debited from your account during checkout but your order is not confirmed, the amount is automatically refunded by your bank or Razorpay within 5–7 working days. If you need any help, please contact us on <a href="https://wa.me/916374292001" target="_blank" rel="noopener noreferrer" className="font-semibold text-charcoal underline underline-offset-2 hover:text-[#C4A47C]">WhatsApp</a> with your Razorpay Payment ID or email <a href="mailto:alangaramimitationjewellery@gmail.com" className="font-semibold text-charcoal underline underline-offset-2 hover:text-[#C4A47C]">alangaramimitationjewellery@gmail.com</a>.
           </div>
         </div>
       </div>
