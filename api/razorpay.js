@@ -220,8 +220,11 @@ export default async function handler(req, res) {
       };
     });
 
-    // 4. Add shipping
-    const shippingCost = shippingFor(order.customerInfo?.state);
+    // 4. Add shipping (charge ₹60 other-South-India rate if Tamil Nadu state doesn't match 60-64 pincode)
+    const rawState = order.customerInfo?.state;
+    const cleanPin = String(order.customerInfo?.pincode || '').replace(/\D/g, '');
+    const statePincodeMismatch = rawState === 'Tamil Nadu' && !/^6[0-4]/.test(cleanPin);
+    const shippingCost = statePincodeMismatch ? 60 : shippingFor(rawState);
     const totalAmount = itemsSubtotal + shippingCost;
     const razorpayAmount = Math.round(totalAmount * 100); // paise
 
@@ -232,6 +235,7 @@ export default async function handler(req, res) {
         razorpayOrderIds: FieldValue.arrayUnion(reusableOrder.id),
         totalAmount: totalAmount,
         shippingCost: shippingCost,
+        shippingMismatch: statePincodeMismatch,
         items: repricedItems,
         ...(decoded.email ? { accountEmail: decoded.email } : {})
       });
@@ -277,6 +281,7 @@ export default async function handler(req, res) {
       razorpayOrderIds: FieldValue.arrayUnion(data.id),
       totalAmount: totalAmount,
       shippingCost: shippingCost,
+      shippingMismatch: statePincodeMismatch,
       items: repricedItems,
       ...(decoded.email ? { accountEmail: decoded.email } : {})
     });

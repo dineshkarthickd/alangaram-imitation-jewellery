@@ -170,8 +170,12 @@ export async function sendTelegramOrderAlert(order) {
   const productPrice = Math.max(0, totalAmount - shippingCost);
 
   const stockIssueLine = order.stockIssue ? '\n⚠️ <b>STOCK ISSUE: oversold, check stock</b>\n' : '';
+  const isStatePincodeMismatch =
+    order.shippingMismatch === true ||
+    (cInfo.state === 'Tamil Nadu' && !/^6[0-4]/.test(String(cInfo.pincode || '').replace(/\D/g, '')));
+  const mismatchLine = isStatePincodeMismatch ? '\n⚠️ <b>State/pincode mismatch</b>\n' : '';
 
-  const prefix = `🚨 <b>NEW ORDER RECEIVED!</b> 🚨${stockIssueLine}
+  const prefix = `🚨 <b>NEW ORDER RECEIVED!</b> 🚨${stockIssueLine}${mismatchLine}
     
 <b>Order ID:</b> ${escapeTelegramHtml(order.orderId || 'N/A')}
 <b>Customer:</b> ${escapeTelegramHtml(cInfo.name || 'N/A')}
