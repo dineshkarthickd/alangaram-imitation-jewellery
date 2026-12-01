@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireUser } from './_lib/auth.js';
 import { sendTelegramIssueAlert } from './_lib/notify.js';
+import { isValidId } from './_lib/validation.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -23,8 +24,8 @@ export default async function handler(req, res) {
 
   const { firebase_order_id, event, detail } = req.body || {};
 
-  if (!firebase_order_id || !event) {
-    return res.status(400).json({ error: 'firebase_order_id and event are required' });
+  if (!isValidId(firebase_order_id) || typeof event !== 'string' || !event) {
+    return res.status(400).json({ error: 'Valid firebase_order_id and event are required' });
   }
 
   const allowedEvents = ['payment_failed', 'checkout_closed', 'verification_failed'];

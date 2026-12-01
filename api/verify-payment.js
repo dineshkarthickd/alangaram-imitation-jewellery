@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { requireUser } from './_lib/auth.js';
 import { confirmOrder, recordExtraPayment } from './_lib/confirmOrder.js';
+import { isValidId } from './_lib/validation.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -16,8 +17,14 @@ export default async function handler(req, res) {
 
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature, firebase_order_id } = req.body || {};
 
-  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !firebase_order_id) {
-    return res.status(400).json({ error: 'Missing required payment verification fields' });
+  if (
+    !isValidId(razorpay_order_id) ||
+    !isValidId(razorpay_payment_id) ||
+    !isValidId(firebase_order_id) ||
+    typeof razorpay_signature !== 'string' ||
+    razorpay_signature.length === 0
+  ) {
+    return res.status(400).json({ error: 'Invalid or missing payment verification fields' });
   }
 
   let paymentData = null;

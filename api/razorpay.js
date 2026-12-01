@@ -3,6 +3,7 @@ import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireUser } from './_lib/auth.js';
 import { shippingFor, parseAmount } from './_lib/pricing.js';
 import { confirmOrder } from './_lib/confirmOrder.js';
+import { isValidId } from './_lib/validation.js';
 
 async function commitOrderPaymentSession(orderRef, allowedStatuses, fields) {
   return adminDb.runTransaction(async (tx) => {
@@ -43,8 +44,8 @@ export default async function handler(req, res) {
   }
 
   const { firebase_order_id } = req.body || {};
-  if (!firebase_order_id) {
-    return res.status(400).json({ error: 'Missing firebase_order_id' });
+  if (!isValidId(firebase_order_id)) {
+    return res.status(400).json({ error: 'Invalid or missing firebase_order_id' });
   }
 
   try {

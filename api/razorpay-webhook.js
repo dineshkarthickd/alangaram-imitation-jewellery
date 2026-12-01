@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { confirmOrder, recordExtraPayment } from './_lib/confirmOrder.js';
 import { sendTelegramIssueAlert } from './_lib/notify.js';
+import { isValidId } from './_lib/validation.js';
 
 const unmatchedCapturedAlerted = new Set();
 
@@ -95,9 +96,13 @@ export default async function handler(req, res) {
   const paymentEntity = payload.payload?.payment?.entity;
   const orderEntity = payload.payload?.order?.entity;
 
-  const razorpayOrderId = paymentEntity?.order_id || orderEntity?.id;
-  const razorpayPaymentId = paymentEntity?.id;
-  let firebaseOrderId = paymentEntity?.notes?.firebase_order_id || orderEntity?.notes?.firebase_order_id;
+  const rawRazorpayOrderId = paymentEntity?.order_id || orderEntity?.id;
+  const rawRazorpayPaymentId = paymentEntity?.id;
+  const rawFirebaseOrderId = paymentEntity?.notes?.firebase_order_id || orderEntity?.notes?.firebase_order_id;
+
+  const razorpayOrderId = isValidId(rawRazorpayOrderId) ? rawRazorpayOrderId : null;
+  const razorpayPaymentId = isValidId(rawRazorpayPaymentId) ? rawRazorpayPaymentId : null;
+  let firebaseOrderId = isValidId(rawFirebaseOrderId) ? rawFirebaseOrderId : null;
 
   // Fallback to querying orders where razorpayOrderIds array-contains or razorpayOrderId ==
   if (!firebaseOrderId && razorpayOrderId && adminDb) {

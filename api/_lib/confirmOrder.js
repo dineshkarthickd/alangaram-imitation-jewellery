@@ -269,10 +269,9 @@ export async function recordExtraPayment({ firebaseOrderId, razorpayPaymentId, a
 
   if (txResult?.shouldAlert && txResult.order) {
     const paidRupees = amountRupees != null ? amountRupees : (txResult.order.totalAmount || 0);
-    await sendTelegramIssueAlert(
-      txResult.order,
-      'extra_payment',
-      `Customer paid ₹${paidRupees} again (${razorpayPaymentId}). Refund in Razorpay.`
-    );
+    const alertText = txResult.order.status === 'Cancelled'
+      ? `Payment received for a CANCELLED order (${razorpayPaymentId}, ₹${paidRupees}). Refund in Razorpay.`
+      : `Customer paid ₹${paidRupees} again (${razorpayPaymentId}). Refund in Razorpay.`;
+    await sendTelegramIssueAlert(txResult.order, 'extra_payment', alertText);
   }
 }

@@ -248,7 +248,12 @@ export async function sendTelegramIssueAlert(order, reason, detail) {
   const phoneMarkup = cleanTel ? `<a href="tel:${cleanTel}">${escapeTelegramHtml(rawPhone)}</a>` : 'N/A';
   const totalAmount = Number(order.totalAmount) || 0;
 
-  const issuePrefix = `⚠️ <b>PAYMENT NOT COMPLETED</b>
+  const paidReasons = new Set(['amount_mismatch', 'extra_payment', 'verification_failed', 'unmatched_payment']);
+  const issueHeader = paidReasons.has(reason)
+    ? '💰 <b>PAID – ACTION NEEDED</b>'
+    : '⚠️ <b>PAYMENT NOT COMPLETED</b>';
+
+  const issuePrefix = `${issueHeader}
 
 <b>Order ID:</b> ${escapeTelegramHtml(String(order.orderId || order.id || 'N/A'))}
 <b>Reason:</b> ${escapeTelegramHtml(String(reason || 'N/A'))}

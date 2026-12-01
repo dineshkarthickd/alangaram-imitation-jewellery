@@ -1,6 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireAdmin } from './_lib/auth.js';
+import { isValidId } from './_lib/validation.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -16,8 +17,8 @@ export default async function handler(req, res) {
 
   const { firebase_order_id, reason } = req.body || {};
 
-  if (!firebase_order_id) {
-    return res.status(400).json({ error: 'Missing firebase_order_id' });
+  if (!isValidId(firebase_order_id)) {
+    return res.status(400).json({ error: 'Invalid or missing firebase_order_id' });
   }
 
   try {

@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireAdmin } from './_lib/auth.js';
 import { confirmOrder } from './_lib/confirmOrder.js';
+import { isValidId } from './_lib/validation.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -21,12 +22,12 @@ export default async function handler(req, res) {
 
   const { firebase_order_id, razorpay_payment_id } = req.body || {};
 
-  if (!firebase_order_id || !razorpay_payment_id) {
-    return res.status(400).json({ error: 'Missing firebase_order_id or razorpay_payment_id' });
+  if (!isValidId(firebase_order_id) || typeof razorpay_payment_id !== 'string') {
+    return res.status(400).json({ error: 'Valid firebase_order_id and razorpay_payment_id are required' });
   }
 
-  const paymentId = String(razorpay_payment_id).trim();
-  if (!paymentId.startsWith('pay_')) {
+  const paymentId = razorpay_payment_id.trim();
+  if (!isValidId(paymentId) || !paymentId.startsWith('pay_')) {
     return res.status(400).json({ error: 'Invalid Razorpay payment ID. Must start with "pay_"' });
   }
 
