@@ -38,13 +38,24 @@ const ROUTE_TITLES: Record<string, string> = {
   '/shipping': 'Shipping Policy | Alangaram Imitation Jewellery',
 };
 
+const toTitleCase = (value: string) =>
+  value.toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
+
 const RouteTitle = () => {
   const { pathname, search } = useLocation();
   useEffect(() => {
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = window.location.origin + pathname;
+
     if (pathname === '/products') {
       const category = new URLSearchParams(search).get('category')?.trim();
-      document.title = category
-        ? `${category} | Alangaram Imitation Jewellery`
+      document.title = category && category.toLowerCase() !== 'all'
+        ? `${toTitleCase(category)} | Alangaram Imitation Jewellery`
         : 'All Jewellery | Alangaram Imitation Jewellery';
       return;
     }
