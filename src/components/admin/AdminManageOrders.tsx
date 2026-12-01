@@ -7,6 +7,21 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parsePrice, formatPrice } from '../../utils/price';
 
+const formatOrderDateIST = (ts: any): string => {
+  if (!ts) return 'N/A';
+  let date: Date;
+  if (typeof ts.toDate === 'function') {
+    date = ts.toDate();
+  } else if (typeof ts.seconds === 'number') {
+    date = new Date(ts.seconds * 1000);
+  } else {
+    date = new Date(ts);
+  }
+  return isNaN(date.getTime())
+    ? 'N/A'
+    : date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+};
+
 const getOrderAgeMs = (order: any): number => {
   const now = Date.now();
   if (order?.createdAt?.toMillis) {
@@ -198,7 +213,7 @@ const AdminManageOrders = () => {
       docPdf.setFont('helvetica', 'normal');
       docPdf.text(order.orderId || '', 45, currentY);
       
-      const invoiceDateStr = order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : 'N/A';
+      const invoiceDateStr = formatOrderDateIST(order.paidAt || order.createdAt);
       docPdf.setFont('helvetica', 'bold');
       docPdf.text(`Invoice Date:  ${invoiceDateStr}`, pageWidth - 14, currentY, { align: 'right' });
 
@@ -206,7 +221,7 @@ const AdminManageOrders = () => {
       docPdf.setFont('helvetica', 'bold');
       docPdf.text(`Order Date:`, 14, currentY);
       docPdf.setFont('helvetica', 'normal');
-      docPdf.text(order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : 'N/A', 45, currentY);
+      docPdf.text(formatOrderDateIST(order.createdAt), 45, currentY);
       
       currentY += 10;
 
@@ -738,7 +753,7 @@ const AdminManageOrders = () => {
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] uppercase tracking-widest text-charcoal/50">Date</p>
-                <p className="text-[10px] md:text-sm font-medium text-charcoal">{selectedAdminOrder.createdAt?.toDate ? selectedAdminOrder.createdAt.toDate().toLocaleDateString() : 'N/A'}</p>
+                <p className="text-[10px] md:text-sm font-medium text-charcoal">{formatOrderDateIST(selectedAdminOrder.createdAt)}</p>
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] uppercase tracking-widest text-charcoal/50">Amount</p>
@@ -880,7 +895,7 @@ const AdminManageOrders = () => {
                         {item.size && (
                           <p className="text-[10px] md:text-xs text-[#C4A47C] font-semibold">Size: {item.size}</p>
                         )}
-                        <p className="text-[10px] md:text-xs text-charcoal/60 truncate">ID: {item.id}</p>
+                        <p className="text-[10px] md:text-xs text-charcoal/60 truncate">ID: {item.productId ?? item.id}</p>
                         <p className="text-[10px] md:text-xs text-charcoal/80 mt-1">Qty: {item.quantity} × {item.price}</p>
                       </div>
                     </div>
@@ -955,7 +970,7 @@ const AdminManageOrders = () => {
                       {getAdminStatusBadge(order)}
                     </div>
                     <p className="text-[10px] text-charcoal/50 mt-1 block">
-                      {order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : 'N/A'}
+                      {formatOrderDateIST(order.createdAt)}
                     </p>
                   </div>
                 </div>
