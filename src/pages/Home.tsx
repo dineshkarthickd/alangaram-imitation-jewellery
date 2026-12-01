@@ -11,7 +11,7 @@ import 'swiper/css/effect-coverflow';
 import 'swiper/css/pagination';
 
 const Home = () => {
-  const [bannerText, setBannerText] = useState('20% OFFER GRAB YOUR OFFERS SOON !!');
+  const [bannerText, setBannerText] = useState('');
   const [bannerDesign, setBannerDesign] = useState<1 | 2 | 3 | 4>(1);
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 
@@ -96,16 +96,18 @@ const Home = () => {
       </header>
 
       {/* PROMO MARQUEE */}
-      <div className={`w-full py-2.5 md:py-3.5 overflow-hidden flex whitespace-nowrap transition-colors duration-500 ${getBannerDesignClasses(bannerDesign)}`}>
-        <div className="animate-marquee flex gap-12 md:gap-16 text-[11px] md:text-[13px] tracking-[0.2em] md:tracking-[0.25em] font-medium uppercase items-center opacity-90">
-          {[...Array(10)].map((_, i) => (
-            <React.Fragment key={i}>
-              <span>{bannerText}</span>
-              <span className="text-current opacity-70 text-lg leading-none">✧</span>
-            </React.Fragment>
-          ))}
+      {bannerText.trim().length > 0 && (
+        <div className={`w-full py-2.5 md:py-3.5 overflow-hidden flex whitespace-nowrap transition-colors duration-500 ${getBannerDesignClasses(bannerDesign)}`}>
+          <div className="animate-marquee flex gap-12 md:gap-16 text-[11px] md:text-[13px] tracking-[0.2em] md:tracking-[0.25em] font-medium uppercase items-center opacity-90">
+            {[...Array(10)].map((_, i) => (
+              <React.Fragment key={i}>
+                <span>{bannerText}</span>
+                <span className="text-current opacity-70 text-lg leading-none">✧</span>
+              </React.Fragment>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* FEATURED PIECES */}
       <section className="pt-8 pb-4 md:pt-12 md:pb-8 px-4 md:px-8 w-full max-w-[100vw] md:max-w-7xl mx-auto min-w-0 overflow-hidden">
