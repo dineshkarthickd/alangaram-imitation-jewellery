@@ -4,7 +4,7 @@ import { db } from '../config/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, ArrowLeft, Copy, Star, ChevronDown, Check, X, UserCircle } from 'lucide-react';
-import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams, useLocation } from 'react-router-dom';
 import { parsePrice, formatPrice } from '../utils/price';
 import { hasUserReviewedProduct } from '../utils/reviews';
 import { isPaymentNotCompleted, isExpiredUnpaidOrder } from '../utils/orders';
@@ -24,6 +24,7 @@ const MyOrders = () => {
   const { currentUser } = useAuth();
   const { addToCart } = useCart();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const orderQueryParam = searchParams.get('order');
   const [orders, setOrders] = useState<any[]>([]);
@@ -147,7 +148,7 @@ const MyOrders = () => {
 
   const handleOpenDetails = (item: any) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    setSearchParams({ order: item.uniqueKey });
+    setSearchParams({ order: item.uniqueKey }, { state: { fromList: true } });
     setSelectedItem(item);
     loadReviewStatus(item);
   };
@@ -230,7 +231,16 @@ const MyOrders = () => {
       <div key="detail-view" className="pt-24 md:pt-35 pb-16 md:pb-24 px-4 md:px-12 w-full max-w-[100vw] md:max-w-[1000px] mx-auto animate-page-fade min-h-[70vh] min-w-0 overflow-x-hidden">
         {/* Header */}
         <div className="flex items-center justify-between mb-6 md:mb-8">
-          <button onClick={() => setSearchParams({}, { replace: true })} className="flex items-center gap-2 md:gap-3 text-charcoal font-medium hover:opacity-70 transition-opacity text-base md:text-lg">
+          <button
+            onClick={() => {
+              if ((location.state as { fromList?: boolean } | null)?.fromList) {
+                navigate(-1);
+              } else {
+                setSearchParams({}, { replace: true });
+              }
+            }}
+            className="flex items-center gap-2 md:gap-3 text-charcoal font-medium hover:opacity-70 transition-opacity text-base md:text-lg"
+          >
             <ArrowLeft size={20} className="md:w-[24px] md:h-[24px]" /> Order Details
           </button>
         </div>
