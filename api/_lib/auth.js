@@ -47,8 +47,8 @@ export async function requireAdmin(req) {
     throw err;
   }
 
-  if (!decoded.email) {
-    const err = new Error('Forbidden: User token does not contain an email');
+  if (!decoded.email || decoded.email_verified !== true) {
+    const err = new Error('Forbidden: Verified email required');
     err.status = 403;
     throw err;
   }
