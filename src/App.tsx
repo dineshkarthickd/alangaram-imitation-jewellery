@@ -24,6 +24,39 @@ import Refunds from './pages/Refunds';
 import Shipping from './pages/Shipping';
 import NotFound from './pages/NotFound';
 
+const ROUTE_TITLES: Record<string, string> = {
+  '/': 'Alangaram | Imitation Jewellery',
+  '/cart': 'Shopping Bag | Alangaram Imitation Jewellery',
+  '/checkout': 'Checkout | Alangaram Imitation Jewellery',
+  '/my-orders': 'My Orders | Alangaram Imitation Jewellery',
+  '/wishlist': 'Wishlist | Alangaram Imitation Jewellery',
+  '/admin': 'Admin Dashboard | Alangaram Imitation Jewellery',
+  '/contact': 'Contact Us | Alangaram Imitation Jewellery',
+  '/terms': 'Terms of Service | Alangaram Imitation Jewellery',
+  '/privacy': 'Privacy Policy | Alangaram Imitation Jewellery',
+  '/refunds': 'Refund & Cancellation Policy | Alangaram Imitation Jewellery',
+  '/shipping': 'Shipping Policy | Alangaram Imitation Jewellery',
+};
+
+const RouteTitle = () => {
+  const { pathname, search } = useLocation();
+  useEffect(() => {
+    if (pathname === '/products') {
+      const category = new URLSearchParams(search).get('category')?.trim();
+      document.title = category
+        ? `${category} | Alangaram Imitation Jewellery`
+        : 'All Jewellery | Alangaram Imitation Jewellery';
+      return;
+    }
+    if (pathname.startsWith('/product/')) {
+      document.title = 'Product | Alangaram Imitation Jewellery';
+      return;
+    }
+    document.title = ROUTE_TITLES[pathname] || 'Page Not Found | Alangaram Imitation Jewellery';
+  }, [pathname, search]);
+  return null;
+};
+
 const ScrollToTop = () => {
   const { pathname } = useLocation();
   const navigationType = useNavigationType();
@@ -75,6 +108,7 @@ function App() {
         <CartProvider>
           <Router>
             <Preloader />
+            <RouteTitle />
             <ScrollToTop />
             <div className="min-h-screen w-full min-w-0 overflow-x-hidden font-sans flex flex-col relative bg-gradient-to-br from-[#FCF1E6] via-[#FDFBF7] to-[#DFEEE8]">
               {/* Fixed Background Botanical Watermarks */}

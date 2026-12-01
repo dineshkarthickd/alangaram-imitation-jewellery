@@ -41,6 +41,12 @@ const ProductDetail = () => {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<string>('');
 
+  useEffect(() => {
+    if (product?.name) {
+      document.title = `${product.name} | Alangaram Imitation Jewellery`;
+    }
+  }, [product?.name]);
+
   const fetchProductData = useCallback(async () => {
     if (!id) return;
     setLoading(true);
