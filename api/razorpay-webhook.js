@@ -1,6 +1,8 @@
 import crypto from 'crypto';
+import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { confirmOrder, recordExtraPayment } from './_lib/confirmOrder.js';
+import { sendTelegramIssueAlert } from './_lib/notify.js';
 
 async function getRawBody(req) {
   if (req.rawBody) {
@@ -168,13 +170,33 @@ export default async function handler(req, res) {
     if (firebaseOrderId && adminDb) {
       try {
         const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
-        const orderDoc = await orderRef.get();
-        if (orderDoc.exists) {
-          const orderData = orderDoc.data();
-          if (orderData.status === 'Pending Payment') {
-            const failReason = paymentEntity?.error_description || paymentEntity?.error_reason || 'Payment failed';
-            await orderRef.update({ failureReason: failReason });
+        const failReason = paymentEntity?.error_description || paymentEntity?.error_reason || 'Payment failed';
+        const txResult = await adminDb.runTransaction(async (transaction) => {
+          const orderDoc = await transaction.get(orderRef);
+          if (!orderDoc.exists) return null;
+
+          const orderData = { id: orderDoc.id, ...orderDoc.data() };
+          const confirmedStatuses = ['Order Confirmed', 'Shipping', 'Ready to Deliver', 'Delivered Successfully'];
+          if (orderData.transactionId || confirmedStatuses.includes(orderData.status)) {
+            return { shouldAlert: false };
           }
+
+          const existingAlerts = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
+          const shouldAlert =
+            !existingAlerts.includes('payment_failed') &&
+            !existingAlerts.includes('checkout_closed');
+
+          const updates = { failureReason: failReason };
+          if (shouldAlert) {
+            updates.alertsSent = FieldValue.arrayUnion('payment_failed');
+          }
+          transaction.update(orderRef, updates);
+
+          return { shouldAlert, order: orderData };
+        });
+
+        if (txResult?.shouldAlert && txResult.order) {
+          await sendTelegramIssueAlert(txResult.order, 'payment_failed', failReason);
         }
       } catch (failErr) {
         console.error("Error processing payment.failed webhook event:", failErr.message);

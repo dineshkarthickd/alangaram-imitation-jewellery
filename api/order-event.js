@@ -77,7 +77,7 @@ export default async function handler(req, res) {
             ? `${detail} (Last failure: ${orderData.failureReason})`
             : orderData.failureReason;
         }
-        if (!existingAlerts.includes(event)) {
+        if (!existingAlerts.includes('checkout_closed') && !existingAlerts.includes('payment_failed')) {
           updates.alertsSent = FieldValue.arrayUnion(event);
           shouldAlert = true;
         }
