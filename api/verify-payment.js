@@ -20,6 +20,8 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing required payment verification fields' });
   }
 
+  let paymentData = null;
+
   try {
     // 1. Check HMAC signature with crypto.timingSafeEqual on equal-length buffers
     const secret = process.env.RAZORPAY_KEY_SECRET;
@@ -41,7 +43,6 @@ export default async function handler(req, res) {
     }
 
     // 2. Fetch Razorpay payment details to verify amount, order_id, and status
-    let paymentData = null;
     const key_id = process.env.RAZORPAY_KEY_ID;
     if (key_id && secret) {
       try {
