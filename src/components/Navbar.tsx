@@ -119,7 +119,7 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
                 }
               }}
             >
-              <Link to="/products" onClick={(e) => { (e.currentTarget as HTMLElement).blur(); setIsProductsMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:opacity-70 transition-opacity py-2">
+              <Link to="/products" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:opacity-70 transition-opacity py-2">
                 Products
               </Link>
               <button
@@ -133,16 +133,16 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
               </button>
               <div className={`absolute top-full left-0 pt-2 transition-all duration-300 group-hover:opacity-100 group-hover:visible group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:visible ${isProductsMenuOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}`}>
                 <div className="bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 flex flex-col min-w-[220px] py-3 rounded-sm">
-                  <Link to="/products?category=forming" onClick={(e) => { (e.currentTarget as HTMLElement).blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=forming" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Forming Jewellery
                   </Link>
-                  <Link to="/products?category=imitation" onClick={(e) => { (e.currentTarget as HTMLElement).blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=imitation" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Imitation Jewellery
                   </Link>
-                  <Link to="/products?category=Gold Plating" onClick={(e) => { (e.currentTarget as HTMLElement).blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=Gold Plating" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Gold Plating Jewellery
                   </Link>
-                  <Link to="/products?category=combo" onClick={(e) => { (e.currentTarget as HTMLElement).blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=combo" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Combo Jewellery
                   </Link>
                 </div>
