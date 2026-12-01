@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Star, MessageSquare, Loader2, UserCircle, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { collection, query, where, getDocs, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { hasUserReviewedProduct } from '../utils/reviews';
 
 interface ReviewSectionProps {
   productId: string;
@@ -47,15 +48,10 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
     const checkEligibility = async () => {
       setEligibilityLoading(true);
       try {
-        // 1. Check if user already reviewed this product
-        const revRef = doc(db, 'products', productId, 'reviews', currentUser.uid);
-        const revSnap = await getDoc(revRef);
+        // 1. Check if user already reviewed this product (uid-keyed or legacy random-id)
+        const reviewed = await hasUserReviewedProduct(productId, currentUser.uid);
         if (!active) return;
-        if (revSnap.exists()) {
-          setAlreadyReviewed(true);
-        } else {
-          setAlreadyReviewed(false);
-        }
+        setAlreadyReviewed(reviewed);
 
         // 2. Check if user has a 'Delivered Successfully' order containing this product
         const ordersQ = query(collection(db, 'orders'), where('userId', '==', currentUser.uid));

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { collection, query, where, getDocs, limit, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, limit, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, ArrowLeft, Copy, Star, ChevronDown, Check, X, UserCircle } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { parsePrice, formatPrice } from '../utils/price';
+import { hasUserReviewedProduct } from '../utils/reviews';
 
 const getOrderAgeMs = (order: any): number => {
   const now = Date.now();
@@ -154,8 +155,8 @@ const MyOrders = () => {
       const prodId = String(item.productId || item.id);
       setCheckingReview(true);
       try {
-        const revSnap = await getDoc(doc(db, 'products', prodId, 'reviews', currentUser.uid));
-        if (revSnap.exists()) {
+        const reviewed = await hasUserReviewedProduct(prodId, currentUser.uid);
+        if (reviewed) {
           setAlreadyReviewed(true);
         }
       } catch (err) {
