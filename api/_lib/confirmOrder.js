@@ -92,16 +92,24 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
       const paidPaiseNum = Number(paidAmountPaise);
       if (paidPaiseNum !== expectedPaise) {
         const alertsSent = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
+        const existingMismatches = Array.isArray(orderData.paymentMismatches) ? orderData.paymentMismatches : [];
+        const mismatchExists = existingMismatches.some(m => m?.paymentId === razorpayPaymentId);
         const shouldAlert = !alertsSent.includes('amount_mismatch');
-        transaction.update(orderRef, {
-          paymentMismatches: FieldValue.arrayUnion({
-            paymentId: razorpayPaymentId,
-            paidPaise: paidPaiseNum,
-            expectedPaise,
-            at: new Date().toISOString()
-          }),
-          alertsSent: FieldValue.arrayUnion('amount_mismatch')
-        });
+        if (!mismatchExists || shouldAlert) {
+          const updateData = {};
+          if (!mismatchExists) {
+            updateData.paymentMismatches = FieldValue.arrayUnion({
+              paymentId: razorpayPaymentId,
+              paidPaise: paidPaiseNum,
+              expectedPaise,
+              at: new Date().toISOString()
+            });
+          }
+          if (shouldAlert) {
+            updateData.alertsSent = FieldValue.arrayUnion('amount_mismatch');
+          }
+          transaction.update(orderRef, updateData);
+        }
         return {
           mismatch: true,
           shouldAlert,
@@ -209,4 +217,57 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
   }
 
   return txResult;
+}
+
+/**
+ * Atomically records an extra payment on an already-confirmed order and
+ * sends at most one Telegram alert per paymentId.
+ */
+export async function recordExtraPayment({ firebaseOrderId, razorpayPaymentId, amountRupees }) {
+  if (!adminDb || !firebaseOrderId || !razorpayPaymentId) return;
+
+  const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
+  const alertKey = `extra_payment:${razorpayPaymentId}`;
+
+  const txResult = await adminDb.runTransaction(async (transaction) => {
+    const orderDoc = await transaction.get(orderRef);
+    if (!orderDoc.exists) return null;
+
+    const orderData = orderDoc.data();
+    const existingExtra = Array.isArray(orderData.extraPayments) ? orderData.extraPayments : [];
+    const alertsSent = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
+    const alreadyRecorded = existingExtra.some(e => e?.paymentId === razorpayPaymentId);
+    const shouldAlert = !alreadyRecorded && !alertsSent.includes(alertKey);
+
+    if (alreadyRecorded && alertsSent.includes(alertKey)) {
+      return { shouldAlert: false, order: null };
+    }
+
+    const updateData = {};
+    if (!alreadyRecorded) {
+      updateData.extraPayments = FieldValue.arrayUnion({
+        paymentId: razorpayPaymentId,
+        amount: amountRupees != null ? amountRupees : 0,
+        at: new Date().toISOString()
+      });
+    }
+    if (!alertsSent.includes(alertKey)) {
+      updateData.alertsSent = FieldValue.arrayUnion(alertKey);
+    }
+
+    if (Object.keys(updateData).length > 0) {
+      transaction.update(orderRef, updateData);
+    }
+
+    return { shouldAlert, order: { ...orderData, id: orderDoc.id } };
+  });
+
+  if (txResult?.shouldAlert && txResult.order) {
+    const paidRupees = amountRupees != null ? amountRupees : (txResult.order.totalAmount || 0);
+    await sendTelegramIssueAlert(
+      txResult.order,
+      'extra_payment',
+      `Customer paid ₹${paidRupees} again (${razorpayPaymentId}). Refund in Razorpay.`
+    );
+  }
 }

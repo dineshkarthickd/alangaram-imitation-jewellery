@@ -1,9 +1,6 @@
 import crypto from 'crypto';
-import { FieldValue } from 'firebase-admin/firestore';
-import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireUser } from './_lib/auth.js';
-import { confirmOrder } from './_lib/confirmOrder.js';
-import { sendTelegramIssueAlert } from './_lib/notify.js';
+import { confirmOrder, recordExtraPayment } from './_lib/confirmOrder.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -89,25 +86,11 @@ export default async function handler(req, res) {
     console.error('Payment verification error:', error);
     if (error.status === 409) {
       try {
-        const orderRef = adminDb?.collection('orders').doc(firebase_order_id);
-        if (orderRef) {
-          const extraPaymentItem = {
-            paymentId: razorpay_payment_id,
-            amount: paymentData?.amount ? (paymentData.amount / 100) : 0,
-            at: new Date().toISOString()
-          };
-          await orderRef.update({
-            extraPayments: FieldValue.arrayUnion(extraPaymentItem)
-          });
-          const freshDoc = await orderRef.get();
-          const freshOrder = { ...freshDoc.data(), id: freshDoc.id };
-          const paidRupees = paymentData?.amount ? (paymentData.amount / 100) : (freshOrder.totalAmount || 0);
-          await sendTelegramIssueAlert(
-            freshOrder,
-            'extra_payment',
-            `Customer paid ₹${paidRupees} again (${razorpay_payment_id}). Refund in Razorpay.`
-          );
-        }
+        await recordExtraPayment({
+          firebaseOrderId: firebase_order_id,
+          razorpayPaymentId: razorpay_payment_id,
+          amountRupees: paymentData?.amount ? (paymentData.amount / 100) : null
+        });
       } catch (extraErr) {
         console.error("Failed recording extra payment in verify-payment:", extraErr.message);
       }

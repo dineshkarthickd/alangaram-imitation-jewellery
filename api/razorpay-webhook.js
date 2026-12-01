@@ -1,8 +1,6 @@
 import crypto from 'crypto';
-import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
-import { confirmOrder } from './_lib/confirmOrder.js';
-import { sendTelegramIssueAlert } from './_lib/notify.js';
+import { confirmOrder, recordExtraPayment } from './_lib/confirmOrder.js';
 
 async function getRawBody(req) {
   if (req.rawBody) {
@@ -146,23 +144,11 @@ export default async function handler(req, res) {
         console.error(`Failed to confirm order ${firebaseOrderId} via webhook:`, confErr.message);
         if (confErr.status === 409 && paymentApiData.status === 'captured') {
           try {
-            const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
-            const extraPaymentItem = {
-              paymentId: razorpayPaymentId,
-              amount: paymentApiData.amount / 100,
-              at: new Date().toISOString()
-            };
-            await orderRef.update({
-              extraPayments: FieldValue.arrayUnion(extraPaymentItem)
+            await recordExtraPayment({
+              firebaseOrderId,
+              razorpayPaymentId,
+              amountRupees: paymentApiData.amount / 100
             });
-            const freshDoc = await orderRef.get();
-            const freshOrder = { ...freshDoc.data(), id: freshDoc.id };
-            const paidRupees = paymentApiData.amount / 100;
-            await sendTelegramIssueAlert(
-              freshOrder,
-              'extra_payment',
-              `Customer paid ₹${paidRupees} again (${razorpayPaymentId}). Refund in Razorpay.`
-            );
           } catch (extraErr) {
             console.error("Failed recording extra payment in webhook:", extraErr.message);
           }
