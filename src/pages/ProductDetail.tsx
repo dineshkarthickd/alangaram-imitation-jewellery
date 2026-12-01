@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ShoppingBag, ArrowLeft, Loader2, Star, Heart } from 'lucide-react';
 import { useCart } from '../context/CartContext';
@@ -37,56 +37,60 @@ const ProductDetail = () => {
   const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<string>('');
 
-  useEffect(() => {
-    const fetchProductData = async () => {
-      setLoading(true);
-      try {
-        const docRef = doc(db, 'products', id!);
-        const docSnap = await getDoc(docRef);
-        
-        if (docSnap.exists() && !docSnap.data()?.archived) {
-          const data = { id: docSnap.id, ...docSnap.data() } as any;
-          setProduct(data);
-          setSelectedImage(data.images[0]);
-          if (data.sizes && data.sizes.length > 0) {
-            setSelectedSize(data.sizes[0]);
-          } else {
-            setSelectedSize('');
-          }
-
-          // Fetch related products
-          const qRel = query(collection(db, 'products'), where('category', '==', data.category), limit(8));
-          const relSnap = await getDocs(qRel);
-          setRelatedProducts(
-            relSnap.docs
-              .map(d => ({ id: d.id, ...d.data() }))
-              .filter((p: any) => p.id !== data.id && !p.archived)
-              .slice(0, 4)
-          );
-            
-          // Fetch reviews (excluding hidden reviews)
-          const revSnap = await getDocs(collection(db, 'products', id!, 'reviews'));
-          const sortedReviews = revSnap.docs
-            .map(d => ({ id: d.id, ...d.data() }))
-            .filter((r: any) => !r.isHidden)
-            .sort((a: any, b: any) => parseReviewTime(b.createdAt) - parseReviewTime(a.createdAt));
-          setReviews(sortedReviews);
+  const fetchProductData = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const docRef = doc(db, 'products', id);
+      const docSnap = await getDoc(docRef);
+      
+      if (docSnap.exists() && !docSnap.data()?.archived) {
+        const data = { id: docSnap.id, ...docSnap.data() } as any;
+        setProduct(data);
+        setSelectedImage(data.images[0]);
+        if (data.sizes && data.sizes.length > 0) {
+          setSelectedSize(data.sizes[0]);
         } else {
-          setProduct(null);
+          setSelectedSize('');
         }
-      } catch (error) {
-        console.error("Error fetching product:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
 
-    window.scrollTo(0, 0);
-    if (id) fetchProductData();
+        // Fetch related products
+        const qRel = query(collection(db, 'products'), where('category', '==', data.category), limit(8));
+        const relSnap = await getDocs(qRel);
+        setRelatedProducts(
+          relSnap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter((p: any) => p.id !== data.id && !p.archived)
+            .slice(0, 4)
+        );
+          
+        // Fetch reviews (excluding hidden reviews)
+        const revSnap = await getDocs(collection(db, 'products', id, 'reviews'));
+        const sortedReviews = revSnap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .filter((r: any) => !r.isHidden)
+          .sort((a: any, b: any) => parseReviewTime(b.createdAt) - parseReviewTime(a.createdAt));
+        setReviews(sortedReviews);
+      } else {
+        setProduct(null);
+      }
+    } catch (error) {
+      console.error("Error fetching product:", error);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    fetchProductData();
+  }, [fetchProductData]);
 
   const refreshReviews = async () => {
     try {
@@ -106,6 +110,21 @@ const ProductDetail = () => {
       <div className="min-h-screen flex flex-col items-center justify-center text-charcoal">
         <Loader2 className="w-10 h-10 animate-spin text-[#C4A47C] mb-4" />
         <h2 className="font-serif text-xl uppercase tracking-widest text-charcoal/50">Loading Masterpiece</h2>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-[80vh] flex flex-col items-center justify-center text-charcoal gap-4">
+        <h2 className="font-serif text-2xl">Couldn't load products.</h2>
+        <button
+          type="button"
+          onClick={fetchProductData}
+          className="btn-luxury btn-luxury-dark px-6 py-2.5 text-xs"
+        >
+          Retry
+        </button>
       </div>
     );
   }

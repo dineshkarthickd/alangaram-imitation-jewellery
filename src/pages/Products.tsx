@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
@@ -17,30 +17,34 @@ const Products = () => {
   
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const [subCategoryFilter, setSubCategoryFilter] = useState('All Types');
   const [isSubCategoryDropdownOpen, setIsSubCategoryDropdownOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(16);
 
   // Fetch real products from Firebase
-  useEffect(() => {
-    const fetchProducts = async () => {
-      setLoading(true);
-      try {
-        const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'));
-        const snap = await getDocs(q);
-        const liveProducts = snap.docs
-          .map(doc => ({ id: doc.id, ...doc.data() }))
-          .filter((p: any) => !p.archived);
-        setProducts(liveProducts);
-      } catch (error) {
-        console.error("Failed to fetch products", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchProducts();
+  const fetchProducts = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'));
+      const snap = await getDocs(q);
+      const liveProducts = snap.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter((p: any) => !p.archived);
+      setProducts(liveProducts);
+    } catch (error) {
+      console.error("Failed to fetch products", error);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchProducts();
+  }, [fetchProducts]);
 
   useEffect(() => {
     setSubCategoryFilter('All Types');
@@ -175,8 +179,22 @@ const Products = () => {
         </div>
       )}
 
+      {/* ERROR STATE */}
+      {!loading && loadError && (
+        <div className="text-center py-10 md:py-20 text-charcoal/70 flex flex-col items-center gap-4">
+          <p className="font-serif text-xl">Couldn't load products.</p>
+          <button
+            type="button"
+            onClick={fetchProducts}
+            className="btn-luxury btn-luxury-dark px-6 py-2.5 text-xs"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* PRODUCT GRID */}
-      {!loading && (
+      {!loading && !loadError && (
         <div key={activeCategory} className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-10 md:gap-x-8 md:gap-y-16 animate-page-fade">
           {visibleProducts.map(product => {
             const hasStock = product.stock > 0;
@@ -294,7 +312,7 @@ const Products = () => {
         </div>
       )}
 
-      {!loading && filteredProducts.length === 0 && (
+      {!loading && !loadError && filteredProducts.length === 0 && (
         <div key={`empty-${activeCategory}`} className="text-center py-10 md:py-20 text-charcoal/50 font-serif text-xl animate-page-fade flex flex-col items-center">
           <div className="mb-4 md:mb-6">
             <img 

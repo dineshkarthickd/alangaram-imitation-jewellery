@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ArrowUpRight, Loader2, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWishlist } from '../context/WishlistContext';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { EffectCoverflow, Pagination, Autoplay } from 'swiper/modules';
-import { doc, getDoc, collection, getDocs, query, orderBy } from 'firebase/firestore';
+import { doc, getDoc, collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import 'swiper/css';
 import 'swiper/css/effect-coverflow';
@@ -32,26 +32,29 @@ const Home = () => {
 
   const [featuredProducts, setFeaturedProducts] = useState<any[]>([]);
   const [loadingFeatured, setLoadingFeatured] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+
+  const fetchFeatured = useCallback(async () => {
+    setLoadingFeatured(true);
+    setLoadError(false);
+    try {
+      const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'), limit(10));
+      const snap = await getDocs(q);
+      const loaded = snap.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter((p: any) => !p.archived);
+      setFeaturedProducts(loaded);
+    } catch (error) {
+      console.error("Failed to fetch featured products:", error);
+      setLoadError(true);
+    } finally {
+      setLoadingFeatured(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchFeatured = async () => {
-      setLoadingFeatured(true);
-      try {
-        const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'));
-        const snap = await getDocs(q);
-        const loaded = snap.docs
-          .map(doc => ({ id: doc.id, ...doc.data() }))
-          .filter((p: any) => !p.archived)
-          .slice(0, 10);
-        setFeaturedProducts(loaded);
-      } catch (error) {
-        console.error("Failed to fetch featured products:", error);
-      } finally {
-        setLoadingFeatured(false);
-      }
-    };
     fetchFeatured();
-  }, []);
+  }, [fetchFeatured]);
 
   const getBannerDesignClasses = (design: 1 | 2 | 3 | 4) => {
     switch (design) {
@@ -122,6 +125,17 @@ const Home = () => {
           {loadingFeatured ? (
             <div className="flex justify-center items-center h-[250px] md:h-[350px]">
                <Loader2 className="w-8 h-8 md:w-10 md:h-10 animate-spin text-[#C4A47C]" />
+            </div>
+          ) : loadError ? (
+            <div className="flex flex-col justify-center items-center h-[250px] md:h-[350px] gap-3 text-charcoal/70 text-sm">
+              <p>Couldn't load products.</p>
+              <button
+                type="button"
+                onClick={fetchFeatured}
+                className="btn-luxury btn-luxury-dark px-5 py-2 text-xs"
+              >
+                Retry
+              </button>
             </div>
           ) : featuredProducts.length === 0 ? (
             <div className="flex justify-center items-center h-[250px] md:h-[350px] text-charcoal/50 text-sm">
