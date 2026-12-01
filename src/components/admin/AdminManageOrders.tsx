@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, updateDoc, serverTimestamp, arrayUnion } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
@@ -55,17 +55,22 @@ const AdminManageOrders = () => {
   const [statusFilter, setStatusFilter] = useState<string>('Paid only');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const selectedOrderId = selectedAdminOrder?.id;
+  const selectedOrderItemsRef = useRef<any[]>([]);
+  selectedOrderItemsRef.current = selectedAdminOrder?.items || [];
+
   useEffect(() => {
     let active = true;
-    if (!selectedAdminOrder?.items?.length) {
+    const items = selectedOrderItemsRef.current;
+    if (!selectedOrderId || items.length === 0) {
       setResolvedSkus({});
       return;
     }
-    fetchProductSkus(selectedAdminOrder.items).then(skuMap => {
+    fetchProductSkus(items).then(skuMap => {
       if (active) setResolvedSkus(skuMap);
     });
     return () => { active = false; };
-  }, [selectedAdminOrder]);
+  }, [selectedOrderId]);
   const [successPopup, setSuccessPopup] = useState<string | null>(null);
   const [showManualPayForm, setShowManualPayForm] = useState(false);
   const [manualPaymentId, setManualPaymentId] = useState('');
