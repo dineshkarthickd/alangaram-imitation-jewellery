@@ -723,14 +723,27 @@ const AdminManageOrders = () => {
                 <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-2">
                   <p className="font-semibold text-red-800">Extra Duplicate Payments Received:</p>
                   <div className="space-y-1">
-                    {selectedAdminOrder.extraPayments.map((pId: string, idx: number) => (
-                      <div key={idx} className="flex items-center justify-between bg-red-50 px-3 py-1.5 rounded border border-red-200 text-xs">
-                        <span className="font-mono font-medium">{pId}</span>
-                        <span className="bg-red-600 text-white px-2 py-0.5 rounded text-[10px] font-bold">
-                          Refund in Razorpay
-                        </span>
-                      </div>
-                    ))}
+                    {selectedAdminOrder.extraPayments.map((p: any, idx: number) => {
+                      const paymentId = typeof p === 'string' ? p : (p?.paymentId || 'Unknown');
+                      const amount = typeof p === 'object' && p?.amount != null ? Number(p.amount) : null;
+                      const dateStr = typeof p === 'object' && p?.at ? formatOrderDateIST(p.at) : null;
+                      return (
+                        <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-red-50 px-3 py-1.5 rounded border border-red-200 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="font-mono font-medium">{paymentId}</span>
+                            {amount != null && (
+                              <span className="font-semibold text-red-900">₹{amount.toLocaleString('en-IN')}</span>
+                            )}
+                            {dateStr && dateStr !== 'N/A' && (
+                              <span className="text-red-700/80 text-[11px]">{dateStr}</span>
+                            )}
+                          </div>
+                          <span className="bg-red-600 text-white px-2 py-0.5 rounded text-[10px] font-bold">
+                            Refund in Razorpay
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
