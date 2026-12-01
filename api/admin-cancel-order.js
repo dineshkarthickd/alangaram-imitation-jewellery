@@ -46,7 +46,8 @@ export default async function handler(req, res) {
       }
 
       const isPaid = Boolean(orderData.transactionId);
-      const shouldRestoreStock = isPaid && !orderData.stockRestored;
+      const hasStockIssue = orderData.stockIssue === true;
+      const shouldRestoreStock = isPaid && !orderData.stockRestored && !hasStockIssue;
       const skippedProductIds = [];
 
       if (shouldRestoreStock) {
@@ -83,7 +84,9 @@ export default async function handler(req, res) {
 
       const adminEmail = adminUser.email || 'admin';
       let note = reason ? `Cancelled by admin: ${reason}` : 'Cancelled by admin';
-      if (skippedProductIds.length > 0) {
+      if (hasStockIssue) {
+        note += ' (Oversold order: check stock manually)';
+      } else if (skippedProductIds.length > 0) {
         note += ` (stock not restored for deleted product(s): ${skippedProductIds.join(', ')})`;
       }
 
@@ -99,7 +102,9 @@ export default async function handler(req, res) {
         })
       };
 
-      if (isPaid) {
+      if (hasStockIssue) {
+        updateData.stockRestored = false;
+      } else if (isPaid) {
         updateData.stockRestored = true;
       }
 
@@ -108,6 +113,7 @@ export default async function handler(req, res) {
       return {
         success: true,
         isPaid,
+        hasStockIssue,
         skippedProductIds,
         transactionId: orderData.transactionId || null,
         orderId: orderData.orderId || firebase_order_id
@@ -118,12 +124,17 @@ export default async function handler(req, res) {
       ? `Razorpay refund must be done manually in the Razorpay dashboard for Payment ID: ${txResult.transactionId}`
       : null;
 
+    const stockNote = txResult.hasStockIssue
+      ? 'Oversold order: check stock manually'
+      : null;
+
     return res.status(200).json({
       success: true,
       message: 'Order cancelled successfully',
       isPaid: txResult.isPaid,
       transactionId: txResult.transactionId,
       refundNote,
+      stockNote,
       skippedProductIds: txResult.skippedProductIds
     });
   } catch (error) {

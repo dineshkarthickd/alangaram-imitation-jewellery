@@ -50,7 +50,7 @@ const AdminManageOrders = () => {
   const [manualPayError, setManualPayError] = useState<string | null>(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [refundNotice, setRefundNotice] = useState<{ note: string; paymentId?: string } | null>(null);
+  const [refundNotice, setRefundNotice] = useState<{ note?: string | null; stockNote?: string | null; paymentId?: string } | null>(null);
   useEffect(() => {
     setFetchingProducts(true);
     setGlobalError(null);
@@ -402,9 +402,10 @@ const AdminManageOrders = () => {
         throw new Error(data.error || 'Failed to cancel order');
       }
 
-      if (data.refundNote) {
+      if (data.refundNote || data.stockNote) {
         setRefundNotice({
-          note: data.refundNote,
+          note: data.refundNote || null,
+          stockNote: data.stockNote || null,
           paymentId: data.transactionId
         });
       } else {
@@ -966,7 +967,12 @@ const AdminManageOrders = () => {
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs md:text-sm text-amber-900 mb-4 space-y-1">
                 <p className="font-semibold">⚠️ Important Notice for Paid Order:</p>
                 <p>Payment ID: <span className="font-mono font-bold">{selectedAdminOrder.transactionId}</span></p>
-                <p>Stock will be restored. A manual refund in the Razorpay dashboard must be completed manually.</p>
+                <p>
+                  {selectedAdminOrder.stockIssue
+                    ? 'Oversold order: stock will NOT be auto-restored — check stock manually.'
+                    : 'Stock will be restored.'}{' '}
+                  A manual refund in the Razorpay dashboard must be completed manually.
+                </p>
               </div>
             )}
             <div className="flex justify-end gap-3">
@@ -1001,7 +1007,12 @@ const AdminManageOrders = () => {
             </div>
             <h3 className="font-serif text-xl text-charcoal mb-2 text-center">Order Cancelled</h3>
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-xs md:text-sm text-amber-900 mb-5 space-y-2">
-              <p className="font-semibold">{refundNotice.note}</p>
+              {refundNotice.note && <p className="font-semibold">{refundNotice.note}</p>}
+              {refundNotice.stockNote && (
+                <p className="font-semibold text-red-800 bg-red-50 border border-red-200 rounded p-2">
+                  ⚠️ {refundNotice.stockNote}
+                </p>
+              )}
               {refundNotice.paymentId && (
                 <p className="font-mono text-xs bg-white/80 p-2 rounded border border-amber-200 select-all">
                   Payment ID: {refundNotice.paymentId}
