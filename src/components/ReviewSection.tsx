@@ -83,7 +83,6 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
-    if (rating === 0) return alert('Please select a star rating.');
     if (!comment.trim()) return alert('Please write a review comment.');
 
     setSubmitting(true);

@@ -61,13 +61,10 @@ const AdminStoreSettings = () => {
       const adminSnap = await getDoc(doc(db, 'settings', 'admins'));
       if (adminSnap.exists() && Array.isArray(adminSnap.data().emails)) {
         const emails: string[] = adminSnap.data().emails.map((e: any) => String(e).trim().toLowerCase()).filter(Boolean);
-        setAdminEmails(emails.length > 0 ? emails : [currentUser?.email?.toLowerCase() || '']);
+        setAdminEmails(emails);
         setOriginalAdmins(emails);
-      } else if (currentUser?.email) {
-        const defaultList = [currentUser.email.toLowerCase()];
-        setAdminEmails(defaultList);
-        setOriginalAdmins(defaultList);
       } else {
+        setAdminEmails([]);
         setOriginalAdmins([]);
       }
     } catch (err) {
@@ -98,7 +95,7 @@ const AdminStoreSettings = () => {
       setGlobalError("Failed to load some store settings from the database. Save is disabled to protect saved data. Please click Retry.");
     }
     setIsInitialLoading(false);
-  }, [currentUser]);
+  }, []);
 
   useEffect(() => {
     fetchSettings();
