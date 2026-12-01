@@ -123,7 +123,7 @@ const ProductDetail = () => {
   if (loadError) {
     return (
       <div className="min-h-[80vh] flex flex-col items-center justify-center text-charcoal gap-4">
-        <h2 className="font-serif text-2xl">Couldn't load products.</h2>
+        <h2 className="font-serif text-2xl">Couldn&apos;t load this product</h2>
         <button
           type="button"
           onClick={fetchProductData}

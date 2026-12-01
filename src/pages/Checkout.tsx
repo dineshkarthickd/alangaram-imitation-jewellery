@@ -775,7 +775,11 @@ const Checkout = () => {
               <a 
                 href={`https://wa.me/916374292001?text=${encodeURIComponent(
                   `Hi Alangaram! I am interested in placing an international order.\n\nItems:\n${cartItems
-                    .map(item => `• ${item.name}${item.size ? ` (Size: ${item.size})` : ''} x${item.quantity} - ${item.price}`)
+                    .map(item => {
+                      const unit = parsePrice(item.price);
+                      const lineTotal = unit * item.quantity;
+                      return `• ${item.name}${item.size ? ` (Size: ${item.size})` : ''} — ₹${unit.toLocaleString('en-IN')} x ${item.quantity} = ₹${lineTotal.toLocaleString('en-IN')}`;
+                    })
                     .join('\n')}\n\nCart Total: ₹${cartTotal.toLocaleString('en-IN')}`
                 )}`}
                 target="_blank" rel="noopener noreferrer"
