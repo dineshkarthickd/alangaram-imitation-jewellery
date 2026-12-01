@@ -38,6 +38,8 @@ const ROUTE_TITLES: Record<string, string> = {
   '/shipping': 'Shipping Policy | Alangaram Imitation Jewellery',
 };
 
+const SITE_ORIGIN = 'https://alangaramimitationjewellery.vercel.app';
+
 const toTitleCase = (value: string) =>
   value.toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
 
@@ -50,10 +52,14 @@ const RouteTitle = () => {
       canonical.rel = 'canonical';
       document.head.appendChild(canonical);
     }
-    canonical.href = window.location.origin + pathname;
+    const category = pathname === '/products'
+      ? new URLSearchParams(search).get('category')?.trim()
+      : '';
+    canonical.href = category
+      ? `${SITE_ORIGIN}/products?category=${encodeURIComponent(category)}`
+      : `${SITE_ORIGIN}${pathname}`;
 
     if (pathname === '/products') {
-      const category = new URLSearchParams(search).get('category')?.trim();
       document.title = category && category.toLowerCase() !== 'all'
         ? `${toTitleCase(category)} | Alangaram Imitation Jewellery`
         : 'All Jewellery | Alangaram Imitation Jewellery';
