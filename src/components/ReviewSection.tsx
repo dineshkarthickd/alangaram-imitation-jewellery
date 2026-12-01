@@ -124,7 +124,15 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
             <div className="text-center py-2 md:py-6 flex flex-col items-center">
               <p className="text-charcoal/60 mb-3 md:mb-6 text-[10px] md:text-sm">Join the community and share your thoughts on this beautiful piece.</p>
               <button 
-                onClick={signInWithGoogle}
+                onClick={async () => {
+                  try {
+                    await signInWithGoogle();
+                  } catch (err: any) {
+                    if (err?.code !== 'auth/popup-closed-by-user') {
+                      console.error('Sign in failed:', err);
+                    }
+                  }
+                }}
                 className="btn-luxury w-auto px-4 md:px-6 py-2 md:py-3 text-[8px] md:text-xs flex justify-center items-center gap-2 border border-charcoal hover:bg-charcoal hover:text-white transition-colors"
               >
                 <svg className="w-3 h-3 md:w-4 md:h-4" viewBox="0 0 24 24">

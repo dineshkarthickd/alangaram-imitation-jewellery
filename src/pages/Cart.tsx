@@ -114,9 +114,16 @@ const Cart = () => {
             </div>
             
             <button 
-              onClick={() => {
+              onClick={async () => {
                 if (!currentUser) {
-                  signInWithGoogle();
+                  try {
+                    await signInWithGoogle();
+                    navigate('/checkout');
+                  } catch (err: any) {
+                    if (err?.code !== 'auth/popup-closed-by-user') {
+                      console.error('Sign in failed:', err);
+                    }
+                  }
                 } else {
                   navigate('/checkout');
                 }

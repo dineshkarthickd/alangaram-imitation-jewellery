@@ -14,6 +14,16 @@ const Navbar = () => {
   const { currentUser, signInWithGoogle, signOut, isAdmin } = useAuth();
   const navigate = useNavigate();
   
+  const handleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+    } catch (err: any) {
+      if (err?.code !== 'auth/popup-closed-by-user') {
+        console.error('Google sign-in failed:', err);
+      }
+    }
+  };
+
   const handleLogout = async () => {
     await signOut();
     setIsMobileMenuOpen(false);
@@ -182,12 +192,12 @@ const Navbar = () => {
                   </>
                 ) : (
                   <>
-                    <button onClick={signInWithGoogle} className="block hover:opacity-70 transition-opacity">
+                    <button onClick={handleSignIn} className="block hover:opacity-70 transition-opacity">
                       <User strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px]" />
                     </button>
                     {/* Hover Dropdown (Desktop Only) */}
                     <div className="absolute top-full right-1/2 translate-x-1/2 pt-4 opacity-0 invisible md:group-hover:opacity-100 md:group-hover:visible transition-all duration-300 z-50">
-                      <button onClick={signInWithGoogle} className="hidden md:block bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 px-5 py-2 rounded-sm text-sm text-charcoal/80 hover:text-charcoal whitespace-nowrap">
+                      <button onClick={handleSignIn} className="hidden md:block bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 px-5 py-2 rounded-sm text-sm text-charcoal/80 hover:text-charcoal whitespace-nowrap">
                         Login
                       </button>
                     </div>
@@ -309,7 +319,7 @@ const Navbar = () => {
               <button 
                 onClick={() => {
                   setIsMobileMenuOpen(false);
-                  signInWithGoogle();
+                  handleSignIn();
                 }}
                 className="flex items-center space-x-3 text-lg font-serif text-charcoal hover:text-gold transition-colors w-full text-left"
               >

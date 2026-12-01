@@ -539,7 +539,18 @@ const Checkout = () => {
         </div>
         <h1 className="font-serif text-2xl md:text-4xl text-charcoal mb-3 md:mb-4 text-center">Login Required</h1>
         <p className="text-charcoal/60 mb-6 md:mb-8 text-center max-w-md text-[12px] md:text-base">You need to log in to securely place an order and track your shipments.</p>
-        <button onClick={signInWithGoogle} className="btn-luxury px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm">
+        <button
+          onClick={async () => {
+            try {
+              await signInWithGoogle();
+            } catch (err: any) {
+              if (err?.code !== 'auth/popup-closed-by-user') {
+                console.error('Sign in failed:', err);
+              }
+            }
+          }}
+          className="btn-luxury px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm"
+        >
           Sign In with Google
         </button>
       </div>
