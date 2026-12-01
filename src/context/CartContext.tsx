@@ -67,6 +67,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // 1. Initial Sync when user logs in
   useEffect(() => {
+    let cancelled = false;
+    let retried = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
     const syncWithCloud = async () => {
       if (currentUser) {
         const syncUid = currentUser.uid;
@@ -75,13 +79,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const snap = await getDoc(userRef);
 
           // If auth user changed while the sync was in flight, ignore the result
-          if (auth.currentUser?.uid !== syncUid) {
+          if (cancelled || auth.currentUser?.uid !== syncUid) {
             return;
           }
 
           // Cloud copy is the source of truth
           const cloudData: CartItem[] = snap.exists() ? (snap.data().cart || []) : [];
-          const merged: CartItem[] = [...cloudData];
 
           // Add only items that were added while logged out (guest session)
           let guestData: CartItem[] = [];
@@ -91,40 +94,66 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             guestData = [];
           }
 
-          guestData.forEach((guestItem: CartItem) => {
-            const existing = merged.find(c => c.id === guestItem.id);
-            if (!existing) {
-              merged.push(guestItem);
-            } else {
-              const combinedQty = existing.quantity + guestItem.quantity;
-              const stockCap = guestItem.stock ?? existing.stock;
-              const maxQty = stockCap != null ? Math.min(Number(stockCap), 20) : 20;
-              existing.quantity = Math.min(combinedQty, maxQty);
-              if (guestItem.stock != null) existing.stock = guestItem.stock;
-            }
-          });
-
           // Clear guest session additions once merged
           try {
             localStorage.removeItem('alangaram_guest_cart');
           } catch {}
 
-          if (auth.currentUser?.uid !== syncUid) {
+          if (cancelled || auth.currentUser?.uid !== syncUid) {
             return;
           }
 
-          setCartItems(merged);
-          await setDoc(userRef, { cart: merged }, { merge: true });
+          setCartItems(prev => {
+            const merged: CartItem[] = cloudData.map(item => ({ ...item }));
+            const fallbackGuest = guestData.length > 0 ? guestData : (prevUidRef.current === null ? prev : []);
+            fallbackGuest.forEach((guestItem: CartItem) => {
+              const existing = merged.find(c => c.id === guestItem.id);
+              if (!existing) {
+                const stockCap = guestItem.stock;
+                const maxQty = stockCap != null ? Math.min(Number(stockCap), 20) : 20;
+                merged.push({ ...guestItem, quantity: Math.min(Math.max(1, guestItem.quantity), maxQty) });
+              } else {
+                const combinedQty = existing.quantity + guestItem.quantity;
+                const stockCap = guestItem.stock ?? existing.stock;
+                const maxQty = stockCap != null ? Math.min(Number(stockCap), 20) : 20;
+                existing.quantity = Math.min(combinedQty, maxQty);
+                if (guestItem.stock != null) existing.stock = guestItem.stock;
+              }
+            });
+            return merged;
+          });
           setIsCloudSynced(true);
         } catch (error) {
           console.error("Error syncing cart with cloud:", error);
+          if (!retried && !cancelled) {
+            retried = true;
+            retryTimer = setTimeout(syncWithCloud, 3000);
+          }
         }
       } else {
         setIsCloudSynced(false);
       }
     };
     syncWithCloud();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [currentUser]);
+
+  // Cross-tab cart synchronization
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'alangaram_cart' || e.key === null) {
+        try {
+          setCartItems(e.newValue ? JSON.parse(e.newValue) : []);
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   // 2. Save changes to both LocalStorage and Cloud
   useEffect(() => {

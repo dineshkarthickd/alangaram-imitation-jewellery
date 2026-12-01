@@ -2,11 +2,11 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-import { collection, addDoc, doc, serverTimestamp, getDoc, setDoc } from 'firebase/firestore';
+import { collection, addDoc, doc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { ShoppingBag, AlertCircle, CheckCircle2, ChevronRight, ChevronDown, Loader2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { parsePrice, formatPrice } from '../utils/price';
+import { parsePrice } from '../utils/price';
 
 declare global {
   interface Window {
@@ -47,8 +47,18 @@ const readSessionJson = (key: string) => {
   }
 };
 
+const normalizePhone = (raw: string): string => {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('91') && digits.length === 12) {
+    digits = digits.slice(2);
+  } else if (digits.startsWith('0') && digits.length === 11) {
+    digits = digits.slice(1);
+  }
+  return digits;
+};
+
 const Checkout = () => {
-  const { cartItems, cartTotal, clearCart, updateItemPrice } = useCart();
+  const { cartItems, cartTotal, clearCart, updateItemPrice, isCloudSynced } = useCart();
   const { currentUser, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
 
@@ -62,7 +72,6 @@ const Checkout = () => {
   const [pendingFirebaseOrderId, setPendingFirebaseOrderId] = useState<string>(
     initialPending?.firebaseOrderId || ''
   );
-  const [fetchingSettings, setFetchingSettings] = useState(true);
   
   const [formData, setFormData] = useState({
     name: '',
@@ -192,16 +201,15 @@ const Checkout = () => {
   // Redirect to cart if empty
   useEffect(() => {
     if (cartItems.length === 0 && !orderSuccess && !verificationPending) {
-      navigate('/cart');
+      navigate('/cart', { replace: true });
     }
   }, [cartItems, navigate, orderSuccess, verificationPending]);
 
-  useEffect(() => {
-    setFetchingSettings(false);
-  }, []);
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const value = e.target.name === 'pincode'
+      ? e.target.value.replace(/\D/g, '').slice(0, 6)
+      : e.target.value;
+    setFormData({ ...formData, [e.target.name]: value });
     setFormErrors(prev => ({ ...prev, [e.target.name]: '' }));
     setOrderError(null);
   };
@@ -215,11 +223,11 @@ const Checkout = () => {
     // Validate fields
     const errors: Record<string, string> = {};
     if (!formData.name.trim()) errors.name = "Full Name is required";
-    const cleanPhone = formData.phone.replace(/\s+/g, '');
-    if (!cleanPhone || !/^(\+91)?[6-9]\d{9}$/.test(cleanPhone)) {
+    const cleanPhone = normalizePhone(formData.phone);
+    if (!cleanPhone || !/^[6-9]\d{9}$/.test(cleanPhone)) {
       errors.phone = "Please enter a valid 10-digit phone number";
     }
-    const cleanPincode = formData.pincode.replace(/\s+/g, '');
+    const cleanPincode = formData.pincode.replace(/\D/g, '');
     if (!cleanPincode || !/^[1-9]\d{5}$/.test(cleanPincode)) {
       errors.pincode = "Please enter a valid 6-digit Pincode";
     }
@@ -351,19 +359,24 @@ const Checkout = () => {
         .join('|');
 
       const normName = formData.name.trim().toLowerCase();
-      const normPhone = formData.phone.replace(/\D/g, '');
+      const normPhone = cleanPhone;
       const normEmail = (formData.email || currentUser?.email || '').trim().toLowerCase();
       const normAddress = formData.address.trim().toLowerCase().replace(/\s+/g, ' ');
       const normDistrict = formData.district.trim().toLowerCase();
       const normState = formData.state.trim().toLowerCase();
-      const normPincode = formData.pincode.replace(/\D/g, '');
+      const normPincode = cleanPincode;
 
       const cartHash = `${itemsHash}__${normName}__${normPhone}__${normEmail}__${normAddress}__${normDistrict}__${normState}__${normPincode}`;
 
       let firebaseOrderId = '';
       let orderId = '';
 
-      const cachedOrderStr = sessionStorage.getItem('alangaram_pending_order');
+      let cachedOrderStr: string | null = null;
+      try {
+        cachedOrderStr = sessionStorage.getItem('alangaram_pending_order');
+      } catch {
+        cachedOrderStr = null;
+      }
       if (cachedOrderStr) {
         try {
           const cachedOrder = JSON.parse(cachedOrderStr);
@@ -420,11 +433,13 @@ const Checkout = () => {
         });
 
         firebaseOrderId = docRef.id;
-        sessionStorage.setItem('alangaram_pending_order', JSON.stringify({
-          hash: cartHash,
-          firebaseOrderId: docRef.id,
-          orderId: orderId
-        }));
+        try {
+          sessionStorage.setItem('alangaram_pending_order', JSON.stringify({
+            hash: cartHash,
+            firebaseOrderId: docRef.id,
+            orderId: orderId
+          }));
+        } catch {}
       }
 
       setPlacedOrderId(orderId);
@@ -478,7 +493,7 @@ const Checkout = () => {
 
         const data = await parseJsonResponse(response);
         
-        if (response.ok && data.alreadyPaid) {
+        if ((response.ok || response.status === 409) && data.alreadyPaid) {
           fireSuccessConfetti();
           setPlacedOrderId(data.orderId || orderId);
           setOrderSuccess(true);
@@ -495,6 +510,7 @@ const Checkout = () => {
         if (response.ok && data.id) {
           let paymentFailedOccurred = false;
           let paymentSuccessOccurred = false;
+          let verificationPendingTriggered = false;
 
           const reportOrderEvent = async (fOrderId: string, event: 'payment_failed' | 'checkout_closed' | 'verification_failed', detail?: string) => {
             try {
@@ -518,6 +534,7 @@ const Checkout = () => {
           };
 
           const markVerificationPending = (fOrderId: string, ordId: string, errorMsg: string) => {
+            verificationPendingTriggered = true;
             reportOrderEvent(fOrderId, 'verification_failed', errorMsg);
             clearCart();
             try {
@@ -569,9 +586,6 @@ const Checkout = () => {
                     sessionStorage.removeItem('alangaram_verification_pending');
                   } catch {}
                   clearCart();
-                  if (currentUser?.uid) {
-                    setDoc(doc(db, 'users', currentUser.uid), { cart: [] }, { merge: true }).catch(console.error);
-                  }
                   setOrderSuccess(true);
                   fireSuccessConfetti();
                 } else {
@@ -616,7 +630,7 @@ const Checkout = () => {
             modal: {
               ondismiss: async function () {
                 setPaymentInProgress(false);
-                if (!paymentSuccessOccurred && !verificationPending) {
+                if (!paymentSuccessOccurred && !verificationPendingTriggered) {
                   reportOrderEvent(
                     firebaseOrderId,
                     'checkout_closed',
@@ -799,7 +813,7 @@ const Checkout = () => {
               </div>
               <div>
                 <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Pincode *</label>
-                <input type="text" name="pincode" inputMode="numeric" value={formData.pincode} onChange={handleChange} placeholder="989 001" maxLength={6} className={`w-full bg-white/50 border ${formErrors.pincode ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
+                <input type="text" name="pincode" inputMode="numeric" value={formData.pincode} onChange={handleChange} placeholder="600001" maxLength={6} className={`w-full bg-white/50 border ${formErrors.pincode ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
                 {formErrors.pincode && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.pincode}</p>}
               </div>
             </div>
@@ -879,9 +893,11 @@ const Checkout = () => {
                   {item.size && (
                     <p className="text-[10px] md:text-xs text-[#C4A47C] font-semibold">Size: {item.size}</p>
                   )}
-                  <p className="text-charcoal/50 text-[10px] md:text-xs mt-0.5 md:mt-1">Qty: {item.quantity}</p>
+                  <p className="text-charcoal/50 text-[10px] md:text-xs mt-0.5 md:mt-1">
+                    ₹{parsePrice(item.price).toLocaleString('en-IN')} × {item.quantity}
+                  </p>
                 </div>
-                <p className="font-medium text-charcoal text-[11px] md:text-sm whitespace-nowrap">₹ {formatPrice(item.price)}</p>
+                <p className="font-medium text-charcoal text-[11px] md:text-sm whitespace-nowrap">₹ {(parsePrice(item.price) * item.quantity).toLocaleString('en-IN')}</p>
               </div>
             ))}
           </div>
@@ -954,10 +970,10 @@ const Checkout = () => {
               <button 
                 type="submit"
                 form="checkout-form"
-                disabled={loading || fetchingSettings || paymentInProgress}
-                className="btn-luxury btn-luxury-solid w-full py-3 md:py-4 flex items-center justify-center gap-2 md:gap-3 text-[13px] md:text-lg"
+                disabled={loading || paymentInProgress || !isCloudSynced}
+                className="btn-luxury btn-luxury-solid w-full py-3 md:py-4 flex items-center justify-center gap-2 md:gap-3 text-[13px] md:text-lg disabled:opacity-50"
               >
-                {loading || paymentInProgress ? <Loader2 size={16} className="md:w-[20px] md:h-[20px] animate-spin" /> : <><ShoppingBag size={16} className="md:w-[20px] md:h-[20px]" /> Pay ₹ {finalAmountWithShipping}</>}
+                {loading || paymentInProgress ? <Loader2 size={16} className="md:w-[20px] md:h-[20px] animate-spin" /> : <><ShoppingBag size={16} className="md:w-[20px] md:h-[20px]" /> Pay ₹ {finalAmountWithShipping.toLocaleString('en-IN')}</>}
               </button>
               
               <p className="text-center text-[9px] md:text-[10px] text-charcoal/40 mt-3 md:mt-4 uppercase tracking-widest">100% Secure Checkout</p>
