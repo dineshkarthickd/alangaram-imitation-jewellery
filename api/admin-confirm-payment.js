@@ -49,7 +49,8 @@ export default async function handler(req, res) {
     // 2. Fetch the payment from Razorpay
     const authHeader = 'Basic ' + Buffer.from(`${key_id}:${key_secret}`).toString('base64');
     const paymentRes = await fetch(`https://api.razorpay.com/v1/payments/${paymentId}`, {
-      headers: { Authorization: authHeader }
+      headers: { Authorization: authHeader },
+      signal: AbortSignal.timeout(8000)
     });
 
     if (!paymentRes.ok) {

@@ -22,12 +22,13 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
   const rzpOrderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
     headers: {
       Authorization: 'Basic ' + Buffer.from(`${key_id}:${key_secret}`).toString('base64')
-    }
+    },
+    signal: AbortSignal.timeout(8000)
   });
 
   if (!rzpOrderRes.ok) {
     const err = new Error(`Failed to fetch Razorpay order: ${rzpOrderRes.status}`);
-    err.status = rzpOrderRes.status >= 500 ? 500 : 400;
+    err.status = (rzpOrderRes.status >= 500 || rzpOrderRes.status === 429 || rzpOrderRes.status === 401) ? 500 : 400;
     throw err;
   }
 

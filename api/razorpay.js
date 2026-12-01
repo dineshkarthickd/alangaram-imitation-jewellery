@@ -91,7 +91,8 @@ export default async function handler(req, res) {
     for (const rzpId of existingIds) {
       try {
         const checkRes = await fetch(`https://api.razorpay.com/v1/orders/${rzpId}`, {
-          headers: { 'Authorization': authHeader }
+          headers: { 'Authorization': authHeader },
+          signal: AbortSignal.timeout(8000)
         });
         if (checkRes.ok) {
           const checkData = await checkRes.json();
@@ -258,7 +259,8 @@ export default async function handler(req, res) {
         notes: {
           firebase_order_id: firebase_order_id
         }
-      })
+      }),
+      signal: AbortSignal.timeout(8000)
     });
 
     const data = await response.json().catch(() => ({}));

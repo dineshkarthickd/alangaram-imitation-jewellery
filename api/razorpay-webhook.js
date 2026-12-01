@@ -4,6 +4,24 @@ import { adminDb } from './_lib/firebaseAdmin.js';
 import { confirmOrder, recordExtraPayment } from './_lib/confirmOrder.js';
 import { sendTelegramIssueAlert } from './_lib/notify.js';
 
+const unmatchedCapturedAlerted = new Set();
+
+async function alertUnmatchedCaptured(paymentId, amountPaise, detail) {
+  const dedupeKey = paymentId ? String(paymentId) : null;
+  if (!dedupeKey || unmatchedCapturedAlerted.has(dedupeKey)) return;
+  unmatchedCapturedAlerted.add(dedupeKey);
+  const amountRupees = amountPaise != null ? Number(amountPaise) / 100 : 0;
+  try {
+    await sendTelegramIssueAlert(
+      { orderId: 'UNMATCHED', totalAmount: amountRupees, customerInfo: {}, items: [] },
+      'unmatched_payment',
+      `${detail} (Payment ID: ${dedupeKey}, Amount: ₹${amountRupees})`
+    );
+  } catch (alertErr) {
+    console.error('Failed to send unmatched payment Telegram alert:', alertErr.message);
+  }
+}
+
 async function getRawBody(req) {
   if (req.rawBody) {
     return Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(req.rawBody, 'utf-8');
@@ -112,12 +130,13 @@ export default async function handler(req, res) {
         }
         const authHeader = 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64');
         const rzpRes = await fetch(`https://api.razorpay.com/v1/payments/${razorpayPaymentId}`, {
-          headers: { Authorization: authHeader }
+          headers: { Authorization: authHeader },
+          signal: AbortSignal.timeout(8000)
         });
         if (!rzpRes.ok) {
           const errText = await rzpRes.text().catch(() => '');
           console.error(`Razorpay API call failed for payment ${razorpayPaymentId} (status ${rzpRes.status}):`, errText);
-          if (rzpRes.status >= 500) {
+          if (rzpRes.status >= 500 || rzpRes.status === 429 || rzpRes.status === 401) {
             return res.status(500).json({ error: `Razorpay API error: ${rzpRes.status}` });
           }
           return res.status(200).json({ received: true });
@@ -130,6 +149,13 @@ export default async function handler(req, res) {
 
       if (paymentApiData.status !== 'captured' || paymentApiData.order_id !== razorpayOrderId) {
         console.warn(`Payment ${razorpayPaymentId} verification failed: status='${paymentApiData.status}', order_id='${paymentApiData.order_id}' (expected captured and ${razorpayOrderId})`);
+        if (paymentApiData.status === 'captured') {
+          await alertUnmatchedCaptured(
+            razorpayPaymentId,
+            paymentApiData.amount,
+            `Captured payment order_id mismatch (${paymentApiData.order_id} != ${razorpayOrderId})`
+          );
+        }
         return res.status(200).json({ received: true });
       }
 
@@ -161,10 +187,24 @@ export default async function handler(req, res) {
           return res.status(500).json({ error: 'Internal server error' });
         }
 
+        if (
+          confErr.status === 404 ||
+          (confErr.status === 400 && /notes do not match|Payment order mismatch/i.test(confErr.message))
+        ) {
+          await alertUnmatchedCaptured(razorpayPaymentId, paymentApiData.amount, confErr.message);
+        }
+
         return res.status(200).json({ received: true });
       }
     } else {
       console.warn(`Webhook ${event} received but missing identifiers: firebaseOrderId=${firebaseOrderId}, razorpayOrderId=${razorpayOrderId}, razorpayPaymentId=${razorpayPaymentId}`);
+      if (event === 'order.paid' || paymentEntity?.status === 'captured') {
+        await alertUnmatchedCaptured(
+          razorpayPaymentId || razorpayOrderId || `missing_${event}`,
+          paymentEntity?.amount ?? orderEntity?.amount_paid ?? orderEntity?.amount,
+          `Missing order identifiers on ${event}`
+        );
+      }
     }
   } else if (event === 'payment.failed') {
     if (firebaseOrderId && adminDb) {
