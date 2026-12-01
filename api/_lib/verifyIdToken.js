@@ -11,16 +11,33 @@ const CERTS_URL =
 const CLOCK_SKEW_SECONDS = 300;
 
 let certCache = { certs: null, expiresAt: 0 };
+let lastForceRefreshAt = 0;
 
 async function getGoogleCerts() {
   if (certCache.certs && Date.now() < certCache.expiresAt) {
     return certCache.certs;
   }
-  const res = await fetch(CERTS_URL);
-  if (!res.ok) {
-    throw new Error(`Could not fetch Firebase token certificates (HTTP ${res.status})`);
+  let res;
+  try {
+    res = await fetch(CERTS_URL, { signal: AbortSignal.timeout(5000) });
+  } catch (fetchErr) {
+    const err = new Error(`Could not fetch Firebase token certificates: ${fetchErr.message}`);
+    err.status = 503;
+    throw err;
   }
-  const certs = await res.json();
+  if (!res.ok) {
+    const err = new Error(`Could not fetch Firebase token certificates (HTTP ${res.status})`);
+    err.status = 503;
+    throw err;
+  }
+  let certs;
+  try {
+    certs = await res.json();
+  } catch (parseErr) {
+    const err = new Error(`Could not parse Firebase token certificates: ${parseErr.message}`);
+    err.status = 503;
+    throw err;
+  }
   const maxAge = Number((res.headers.get('cache-control') || '').match(/max-age=(\d+)/)?.[1]);
   certCache = {
     certs,
@@ -52,9 +69,13 @@ export async function verifyFirebaseIdToken(idToken, projectId) {
 
   let certs = await getGoogleCerts();
   if (!certs[header.kid]) {
-    // Google may have rotated keys since we cached them; refresh once.
-    certCache = { certs: null, expiresAt: 0 };
-    certs = await getGoogleCerts();
+    const nowMs = Date.now();
+    if (nowMs - lastForceRefreshAt >= 60 * 1000) {
+      // Google may have rotated keys since we cached them; refresh at most once per 60 seconds.
+      lastForceRefreshAt = nowMs;
+      certCache = { certs: null, expiresAt: 0 };
+      certs = await getGoogleCerts();
+    }
   }
   const cert = certs[header.kid];
   if (!cert) {

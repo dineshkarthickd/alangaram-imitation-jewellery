@@ -5,7 +5,7 @@ import { escapeHtml, escapeTelegramHtml } from './escape.js';
 export async function sendOrderEmail(order) {
   if (!order) return;
   const cInfo = order.customerInfo || {};
-  const customerEmail = cInfo.email;
+  const customerEmail = order.accountEmail || cInfo.email;
   if (!customerEmail) {
     console.warn('sendOrderEmail: Customer email missing on order', order.orderId);
     return;
@@ -90,6 +90,30 @@ export async function sendOrderEmail(order) {
   return info;
 }
 
+const truncateText = (val, max = 100) => {
+  const s = String(val ?? '');
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+};
+
+const buildBoundedTelegramMessage = (prefix, itemLines, suffix, maxLen = 4000) => {
+  const full = `${prefix}${itemLines.join('\n\n')}${suffix}`;
+  if (full.length <= maxLen) return full;
+
+  const lines = [...itemLines];
+  let omitted = 0;
+  while (lines.length > 0) {
+    lines.pop();
+    omitted += 1;
+    const moreText = `\n\n…and ${omitted} more`;
+    const candidate = `${prefix}${lines.join('\n\n')}${moreText}${suffix}`;
+    if (candidate.length <= maxLen) {
+      return candidate;
+    }
+  }
+  const fallback = `${prefix}…and ${omitted} more${suffix}`;
+  return fallback.length > maxLen ? fallback.slice(0, maxLen) : fallback;
+};
+
 export async function sendTelegramOrderAlert(order) {
   if (!order) return;
 
@@ -132,26 +156,33 @@ export async function sendTelegramOrderAlert(order) {
     return { ...item, sku };
   }));
 
-  const itemsList = enrichedItems.map(item => {
+  const itemLines = enrichedItems.map(item => {
     const safeSku = escapeTelegramHtml(item.sku || 'N/A');
-    const safeName = escapeTelegramHtml(item.name || 'Item');
+    const safeName = escapeTelegramHtml(truncateText(item.name || 'Item', 100));
     const safeSize = item.size ? ` (Size: ${escapeTelegramHtml(item.size)})` : '';
     const safeQty = Number(item.quantity) || 1;
     return `Product ID: ${safeSku}\n• ${safeName}${safeSize} (x${safeQty})`;
-  }).join('\n\n');
+  });
 
   const cInfo = order.customerInfo || {};
   const shippingCost = Number(order.shippingCost) || 0;
   const totalAmount = Number(order.totalAmount) || 0;
   const productPrice = Math.max(0, totalAmount - shippingCost);
 
-  const message = `🚨 <b>NEW ORDER RECEIVED!</b> 🚨
+  const stockIssueLine = order.stockIssue ? '\n⚠️ <b>STOCK ISSUE: oversold, check stock</b>\n' : '';
+  const isStatePincodeMismatch =
+    order.shippingMismatch === true ||
+    (cInfo.state === 'Tamil Nadu' && !/^6[0-4]/.test(String(cInfo.pincode || '').replace(/\D/g, '')));
+  const mismatchLine = isStatePincodeMismatch ? '\n⚠️ <b>State/pincode mismatch</b>\n' : '';
+
+  const prefix = `🚨 <b>NEW ORDER RECEIVED!</b> 🚨${stockIssueLine}${mismatchLine}
     
 <b>Order ID:</b> ${escapeTelegramHtml(order.orderId || 'N/A')}
 <b>Customer:</b> ${escapeTelegramHtml(cInfo.name || 'N/A')}
 <b>Mobile Number:</b> ${escapeTelegramHtml(cInfo.phone || 'N/A')}
-<b>Email:</b> ${escapeTelegramHtml(cInfo.email || 'N/A')}
+<b>Email:</b> ${escapeTelegramHtml(order.accountEmail || cInfo.email || 'N/A')}
 <b>Address:</b> ${escapeTelegramHtml(cInfo.address || 'N/A')}
+<b>District:</b> ${escapeTelegramHtml(cInfo.district || 'N/A')}
 <b>State:</b> ${escapeTelegramHtml(cInfo.state || 'N/A')}
 <b>Pincode:</b> ${escapeTelegramHtml(cInfo.pincode || 'N/A')}
 <b>Product Price:</b> ₹${productPrice}
@@ -159,9 +190,9 @@ export async function sendTelegramOrderAlert(order) {
 <b>Total Amount:</b> ₹${totalAmount}
 
 <b>Items:</b>
-${itemsList}
-
-⚡ <i>Check the Admin Dashboard for full details!</i>`;
+`;
+  const suffix = `\n\n⚡ <i>Check the Admin Dashboard for full details!</i>`;
+  const message = buildBoundedTelegramMessage(prefix, itemLines, suffix, 4000);
 
   const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
     method: 'POST',
@@ -208,12 +239,12 @@ export async function sendTelegramIssueAlert(order, reason, detail) {
   }
 
   const items = Array.isArray(order.items) ? order.items : [];
-  const itemsList = items.map(item => {
-    const safeName = escapeTelegramHtml(String(item.name || 'Item'));
+  const itemLines = items.map(item => {
+    const safeName = escapeTelegramHtml(truncateText(item.name || 'Item', 100));
     const safeSize = item.size ? ` (Size: ${escapeTelegramHtml(String(item.size))})` : '';
     const safeQty = escapeTelegramHtml(String(item.quantity || 1));
     return `• ${safeName}${safeSize} (x${safeQty})`;
-  }).join('\n');
+  });
 
   const cInfo = order.customerInfo || {};
   const rawPhone = cInfo.phone ? String(cInfo.phone).trim() : '';
@@ -221,18 +252,26 @@ export async function sendTelegramIssueAlert(order, reason, detail) {
   const phoneMarkup = cleanTel ? `<a href="tel:${cleanTel}">${escapeTelegramHtml(rawPhone)}</a>` : 'N/A';
   const totalAmount = Number(order.totalAmount) || 0;
 
-  const message = `⚠️ <b>PAYMENT NOT COMPLETED</b>
+  const paidReasons = new Set(['amount_mismatch', 'extra_payment', 'verification_failed', 'unmatched_payment']);
+  const issueHeader = paidReasons.has(reason)
+    ? '💰 <b>PAID – ACTION NEEDED</b>'
+    : '⚠️ <b>PAYMENT NOT COMPLETED</b>';
+
+  const issuePrefix = `${issueHeader}
 
 <b>Order ID:</b> ${escapeTelegramHtml(String(order.orderId || order.id || 'N/A'))}
 <b>Reason:</b> ${escapeTelegramHtml(String(reason || 'N/A'))}
-<b>Detail:</b> ${escapeTelegramHtml(String(detail || 'N/A'))}
+<b>Detail:</b> ${escapeTelegramHtml(truncateText(detail || 'N/A', 100))}
 <b>Customer:</b> ${escapeTelegramHtml(String(cInfo.name || 'N/A'))}
 <b>Phone:</b> ${phoneMarkup}
-<b>Email:</b> ${escapeTelegramHtml(String(cInfo.email || 'N/A'))}
+<b>Email:</b> ${escapeTelegramHtml(String(order.accountEmail || cInfo.email || 'N/A'))}
 <b>Amount:</b> ₹${totalAmount}
 
 <b>Items:</b>
-${itemsList || 'None'}`;
+`;
+  const message = itemLines.length > 0
+    ? buildBoundedTelegramMessage(issuePrefix, itemLines, '', 4000)
+    : `${issuePrefix}None`;
 
   try {
     const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {

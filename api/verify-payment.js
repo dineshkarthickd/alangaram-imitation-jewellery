@@ -1,9 +1,7 @@
 import crypto from 'crypto';
-import { FieldValue } from 'firebase-admin/firestore';
-import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireUser } from './_lib/auth.js';
-import { confirmOrder } from './_lib/confirmOrder.js';
-import { sendTelegramIssueAlert } from './_lib/notify.js';
+import { confirmOrder, recordExtraPayment } from './_lib/confirmOrder.js';
+import { isValidId } from './_lib/validation.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -19,16 +17,24 @@ export default async function handler(req, res) {
 
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature, firebase_order_id } = req.body || {};
 
-  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !firebase_order_id) {
-    return res.status(400).json({ error: 'Missing required payment verification fields' });
+  if (
+    !isValidId(razorpay_order_id) ||
+    !isValidId(razorpay_payment_id) ||
+    !isValidId(firebase_order_id) ||
+    typeof razorpay_signature !== 'string' ||
+    razorpay_signature.length === 0
+  ) {
+    return res.status(400).json({ error: 'Invalid or missing payment verification fields' });
   }
+
+  let paymentData = null;
 
   try {
     // 1. Check HMAC signature with crypto.timingSafeEqual on equal-length buffers
     const secret = process.env.RAZORPAY_KEY_SECRET;
     if (!secret) {
       console.error("Missing RAZORPAY_KEY_SECRET");
-      return res.status(500).json({ error: 'Payment gateway configuration error' });
+      return res.status(500).json({ error: 'Payment service unavailable' });
     }
 
     const generated_signature = crypto
@@ -44,29 +50,37 @@ export default async function handler(req, res) {
     }
 
     // 2. Fetch Razorpay payment details to verify amount, order_id, and status
-    let paymentData = null;
     const key_id = process.env.RAZORPAY_KEY_ID;
-    if (key_id && secret) {
-      try {
-        const rzpPayRes = await fetch(`https://api.razorpay.com/v1/payments/${razorpay_payment_id}`, {
-          headers: {
-            'Authorization': 'Basic ' + Buffer.from(key_id + ':' + secret).toString('base64')
-          }
-        });
-        if (rzpPayRes.ok) {
-          paymentData = await rzpPayRes.json();
-          if (paymentData.order_id !== razorpay_order_id) {
-            return res.status(400).json({ error: 'Payment order_id mismatch' });
-          }
-          if (paymentData.status !== 'captured' && paymentData.status !== 'authorized') {
-            return res.status(400).json({ error: `Payment not captured or authorized (status: ${paymentData.status})` });
-          }
-        } else {
-          console.warn('Could not fetch Razorpay payment for extra verification:', rzpPayRes.status);
-        }
-      } catch (rzpErr) {
-        console.warn('Razorpay payment fetch error:', rzpErr.message);
+    if (!key_id) {
+      console.error("Missing RAZORPAY_KEY_ID");
+      return res.status(500).json({ error: 'Payment service unavailable' });
+    }
+
+    try {
+      const rzpPayRes = await fetch(`https://api.razorpay.com/v1/payments/${razorpay_payment_id}`, {
+        headers: {
+          'Authorization': 'Basic ' + Buffer.from(key_id + ':' + secret).toString('base64')
+        },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!rzpPayRes.ok) {
+        console.warn('Could not fetch Razorpay payment for verification:', rzpPayRes.status);
+        return res.status(503).json({ error: 'Verification delayed' });
       }
+      paymentData = await rzpPayRes.json();
+    } catch (rzpErr) {
+      console.warn('Razorpay payment fetch error:', rzpErr.message);
+      return res.status(503).json({ error: 'Verification delayed' });
+    }
+
+    if (paymentData.order_id !== razorpay_order_id) {
+      return res.status(400).json({ error: 'Payment order_id mismatch' });
+    }
+    if (paymentData.status === 'authorized') {
+      return res.status(202).json({ pending: true });
+    }
+    if (paymentData.status !== 'captured') {
+      return res.status(400).json({ error: `Payment not captured (status: ${paymentData.status})` });
     }
 
     // 3. Confirm order using shared helper
@@ -74,7 +88,7 @@ export default async function handler(req, res) {
       firebaseOrderId: firebase_order_id,
       razorpayOrderId: razorpay_order_id,
       razorpayPaymentId: razorpay_payment_id,
-      paidAmountPaise: paymentData ? paymentData.amount : undefined,
+      paidAmountPaise: paymentData.amount,
       source: 'client-verify',
       expectedUserId: decoded.uid
     });
@@ -89,30 +103,18 @@ export default async function handler(req, res) {
     console.error('Payment verification error:', error);
     if (error.status === 409) {
       try {
-        const orderRef = adminDb?.collection('orders').doc(firebase_order_id);
-        if (orderRef) {
-          const extraPaymentItem = {
-            paymentId: razorpay_payment_id,
-            amount: paymentData?.amount ? (paymentData.amount / 100) : 0,
-            at: new Date().toISOString()
-          };
-          await orderRef.update({
-            extraPayments: FieldValue.arrayUnion(extraPaymentItem)
-          });
-          const freshDoc = await orderRef.get();
-          const freshOrder = { ...freshDoc.data(), id: freshDoc.id };
-          const paidRupees = paymentData?.amount ? (paymentData.amount / 100) : (freshOrder.totalAmount || 0);
-          await sendTelegramIssueAlert(
-            freshOrder,
-            'extra_payment',
-            `Customer paid ₹${paidRupees} again (${razorpay_payment_id}). Refund in Razorpay.`
-          );
-        }
+        await recordExtraPayment({
+          firebaseOrderId: firebase_order_id,
+          razorpayPaymentId: razorpay_payment_id,
+          amountRupees: paymentData?.amount ? (paymentData.amount / 100) : null
+        });
       } catch (extraErr) {
         console.error("Failed recording extra payment in verify-payment:", extraErr.message);
       }
     }
     const status = error.status || 500;
-    return res.status(status).json({ error: error.message || 'Internal server error during payment verification.' });
+    return res.status(status).json({
+      error: status < 500 ? (error.message || 'Verification failed') : 'Internal server error'
+    });
   }
 }

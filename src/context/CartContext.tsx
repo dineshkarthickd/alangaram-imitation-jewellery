@@ -21,11 +21,12 @@ interface CartContextType {
   cartItems: CartItem[];
   addToCart: (item: Omit<CartItem, 'quantity'>) => void;
   removeFromCart: (id: string | number) => void;
-  updateQuantity: (id: string | number, quantity: number) => void;
+  updateQuantity: (id: string | number, quantity: number, liveStock?: number) => void;
   updateItemPrice: (id: string | number, price: string) => void;
   clearCart: () => void;
   cartCount: number;
   cartTotal: number;
+  isCloudSynced: boolean;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -66,6 +67,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // 1. Initial Sync when user logs in
   useEffect(() => {
+    let cancelled = false;
+    let retried = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
     const syncWithCloud = async () => {
       if (currentUser) {
         const syncUid = currentUser.uid;
@@ -74,13 +79,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const snap = await getDoc(userRef);
 
           // If auth user changed while the sync was in flight, ignore the result
-          if (auth.currentUser?.uid !== syncUid) {
+          if (cancelled || auth.currentUser?.uid !== syncUid) {
             return;
           }
 
           // Cloud copy is the source of truth
           const cloudData: CartItem[] = snap.exists() ? (snap.data().cart || []) : [];
-          const merged: CartItem[] = [...cloudData];
 
           // Add only items that were added while logged out (guest session)
           let guestData: CartItem[] = [];
@@ -90,42 +94,72 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             guestData = [];
           }
 
-          guestData.forEach((guestItem: CartItem) => {
-            const existing = merged.find(c => c.id === guestItem.id);
-            if (!existing) {
-              merged.push(guestItem);
-            } else {
-              const combinedQty = existing.quantity + guestItem.quantity;
-              existing.quantity = existing.stock != null ? Math.min(combinedQty, existing.stock) : combinedQty;
-              if (guestItem.stock != null) existing.stock = guestItem.stock;
-            }
-          });
-
           // Clear guest session additions once merged
           try {
             localStorage.removeItem('alangaram_guest_cart');
           } catch {}
 
-          if (auth.currentUser?.uid !== syncUid) {
+          if (cancelled || auth.currentUser?.uid !== syncUid) {
             return;
           }
 
-          setCartItems(merged);
-          await setDoc(userRef, { cart: merged }, { merge: true });
+          setCartItems(prev => {
+            const merged: CartItem[] = cloudData.map(item => ({ ...item }));
+            const fallbackGuest = guestData.length > 0 ? guestData : (prevUidRef.current === null ? prev : []);
+            fallbackGuest.forEach((guestItem: CartItem) => {
+              const existing = merged.find(c => c.id === guestItem.id);
+              if (!existing) {
+                const stockCap = guestItem.stock;
+                const maxQty = stockCap != null ? Math.min(Number(stockCap), 20) : 20;
+                merged.push({ ...guestItem, quantity: Math.min(Math.max(1, guestItem.quantity), maxQty) });
+              } else {
+                const combinedQty = existing.quantity + guestItem.quantity;
+                const stockCap = guestItem.stock ?? existing.stock;
+                const maxQty = stockCap != null ? Math.min(Number(stockCap), 20) : 20;
+                existing.quantity = Math.min(combinedQty, maxQty);
+                if (guestItem.stock != null) existing.stock = guestItem.stock;
+              }
+            });
+            return merged;
+          });
           setIsCloudSynced(true);
         } catch (error) {
           console.error("Error syncing cart with cloud:", error);
+          if (!retried && !cancelled) {
+            retried = true;
+            retryTimer = setTimeout(syncWithCloud, 3000);
+          }
         }
       } else {
         setIsCloudSynced(false);
       }
     };
     syncWithCloud();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [currentUser]);
+
+  // Cross-tab cart synchronization
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'alangaram_cart' || e.key === null) {
+        try {
+          setCartItems(e.newValue ? JSON.parse(e.newValue) : []);
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   // 2. Save changes to both LocalStorage and Cloud
   useEffect(() => {
-    localStorage.setItem('alangaram_cart', JSON.stringify(cartItems));
+    try {
+      localStorage.setItem('alangaram_cart', JSON.stringify(cartItems));
+    } catch {}
     if (currentUser && isCloudSynced) {
       setDoc(doc(db, 'users', currentUser.uid), { cart: cartItems }, { merge: true }).catch(err => {
         console.error("Failed to save cart to cloud:", err);
@@ -150,16 +184,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ) as Omit<CartItem, 'quantity'>;
 
     const existing = cartItems.find(item => item.id === cleanProduct.id);
-    const effectiveStock = existing?.stock ?? cleanProduct.stock;
+    const effectiveStock = cleanProduct.stock ?? existing?.stock;
+    const maxQty = effectiveStock != null ? Math.min(Number(effectiveStock), 20) : 20;
 
     // Ceiling check
     if (existing) {
-      if (effectiveStock != null && existing.quantity >= effectiveStock) {
-        showStockNotification(`Only ${effectiveStock} in stock`);
+      if (existing.quantity >= maxQty) {
+        showStockNotification(
+          effectiveStock != null && Number(effectiveStock) < 20
+            ? `Only ${effectiveStock} in stock`
+            : 'Maximum 20 per item'
+        );
         return;
       }
     } else {
-      if (effectiveStock != null && effectiveStock < 1) {
+      if (effectiveStock != null && Number(effectiveStock) < 1) {
         showStockNotification('Only 0 in stock');
         return;
       }
@@ -193,7 +232,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const guestData: CartItem[] = JSON.parse(localStorage.getItem('alangaram_guest_cart') || '[]');
         const existingIdx = guestData.findIndex(item => item.id === cleanProduct.id);
         if (existingIdx >= 0) {
-          guestData[existingIdx].quantity += 1;
+          guestData[existingIdx].quantity = Math.min(guestData[existingIdx].quantity + 1, maxQty);
           if (cleanProduct.stock != null) guestData[existingIdx].stock = cleanProduct.stock;
         } else {
           guestData.push({ ...cleanProduct, quantity: 1 });
@@ -206,8 +245,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const prevExisting = prev.find(item => item.id === cleanProduct.id);
       if (prevExisting) {
         const newQty = prevExisting.quantity + 1;
-        const limit = prevExisting.stock ?? cleanProduct.stock;
-        if (limit != null && newQty > limit) {
+        const limit = cleanProduct.stock ?? prevExisting.stock;
+        const cap = limit != null ? Math.min(Number(limit), 20) : 20;
+        if (newQty > cap) {
           return prev;
         }
         return prev.map(item => item.id === cleanProduct.id ? { 
@@ -231,26 +271,37 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCartItems(prev => prev.filter(item => item.id !== id));
   };
 
-  const updateQuantity = (id: string | number, quantity: number) => {
+  const updateQuantity = (id: string | number, quantity: number, liveStock?: number) => {
     if (quantity < 1) return;
     const existing = cartItems.find(item => item.id === id);
-    if (existing?.stock != null && quantity > existing.stock) {
-      showStockNotification(`Only ${existing.stock} in stock`);
+    const effectiveStock = liveStock !== undefined ? liveStock : existing?.stock;
+    const maxQty = effectiveStock != null ? Math.min(Number(effectiveStock), 20) : 20;
+    if (quantity > maxQty) {
+      showStockNotification(
+        effectiveStock != null && Number(effectiveStock) < 20
+          ? `Only ${effectiveStock} in stock`
+          : 'Maximum 20 per item'
+      );
     }
     if (!currentUser) {
       try {
         const guestData: CartItem[] = JSON.parse(localStorage.getItem('alangaram_guest_cart') || '[]');
         const guestItem = guestData.find(item => item.id === id);
         if (guestItem) {
-          guestItem.quantity = existing?.stock != null ? Math.min(quantity, existing.stock) : quantity;
+          guestItem.quantity = Math.min(quantity, maxQty);
           localStorage.setItem('alangaram_guest_cart', JSON.stringify(guestData));
         }
       } catch {}
     }
     setCartItems(prev => prev.map(item => {
       if (item.id === id) {
-        const finalQty = item.stock != null ? Math.min(quantity, item.stock) : quantity;
-        return { ...item, quantity: finalQty };
+        const itemStock = liveStock !== undefined ? liveStock : item.stock;
+        const itemCap = itemStock != null ? Math.min(Number(itemStock), 20) : 20;
+        return {
+          ...item,
+          quantity: Math.min(quantity, itemCap),
+          ...(liveStock !== undefined ? { stock: liveStock } : {})
+        };
       }
       return item;
     }));
@@ -278,10 +329,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const cartTotal = cartItems.reduce((total, item) => total + (parsePrice(item.price) * item.quantity), 0);
 
   return (
-    <CartContext.Provider value={{ cartItems, addToCart, removeFromCart, updateQuantity, updateItemPrice, clearCart, cartCount, cartTotal }}>
+    <CartContext.Provider value={{ cartItems, addToCart, removeFromCart, updateQuantity, updateItemPrice, clearCart, cartCount, cartTotal, isCloudSynced }}>
       {children}
       {stockNotification && (
-        <div className="fixed bottom-6 right-6 z-[9999] bg-[#36322E] text-[#FAF8F5] text-xs md:text-sm px-4 py-3 rounded-lg shadow-2xl border border-[#C4A47C]/40 animate-fade-in flex items-center gap-2.5">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 md:bottom-24 md:right-8 z-[9999] bg-[#36322E] text-[#FAF8F5] text-xs md:text-sm px-4 py-3 rounded-lg shadow-2xl border border-[#C4A47C]/40 animate-fade-in flex items-center gap-2.5">
           <AlertCircle size={16} className="text-[#C4A47C] shrink-0" />
           <span>{stockNotification}</span>
         </div>

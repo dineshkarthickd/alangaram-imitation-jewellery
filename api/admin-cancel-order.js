@@ -1,6 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireAdmin } from './_lib/auth.js';
+import { isValidId } from './_lib/validation.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -16,8 +17,8 @@ export default async function handler(req, res) {
 
   const { firebase_order_id, reason } = req.body || {};
 
-  if (!firebase_order_id) {
-    return res.status(400).json({ error: 'Missing firebase_order_id' });
+  if (!isValidId(firebase_order_id)) {
+    return res.status(400).json({ error: 'Invalid or missing firebase_order_id' });
   }
 
   try {
@@ -46,7 +47,9 @@ export default async function handler(req, res) {
       }
 
       const isPaid = Boolean(orderData.transactionId);
-      const shouldRestoreStock = isPaid && !orderData.stockRestored;
+      const hasStockIssue = orderData.stockIssue === true;
+      const shouldRestoreStock = isPaid && !orderData.stockRestored && !hasStockIssue;
+      const skippedProductIds = [];
 
       if (shouldRestoreStock) {
         const items = Array.isArray(orderData.items) ? orderData.items : [];
@@ -60,15 +63,34 @@ export default async function handler(req, res) {
           }
         }
 
-        for (const [docId, addQty] of productQtys.entries()) {
+        // Read all product documents first before any writes in the transaction
+        const productSnaps = new Map();
+        for (const docId of productQtys.keys()) {
           const prodRef = adminDb.collection('products').doc(docId);
-          transaction.update(prodRef, {
-            stock: FieldValue.increment(addQty)
-          });
+          const prodSnap = await transaction.get(prodRef);
+          productSnaps.set(docId, { ref: prodRef, snap: prodSnap });
+        }
+
+        for (const [docId, addQty] of productQtys.entries()) {
+          const { ref: prodRef, snap: prodSnap } = productSnaps.get(docId);
+          if (prodSnap.exists) {
+            transaction.update(prodRef, {
+              stock: FieldValue.increment(addQty)
+            });
+          } else {
+            skippedProductIds.push(docId);
+          }
         }
       }
 
       const adminEmail = adminUser.email || 'admin';
+      let note = reason ? `Cancelled by admin: ${reason}` : 'Cancelled by admin';
+      if (hasStockIssue) {
+        note += ' (Oversold order: check stock manually)';
+      } else if (skippedProductIds.length > 0) {
+        note += ` (stock not restored for deleted product(s): ${skippedProductIds.join(', ')})`;
+      }
+
       const updateData = {
         status: 'Cancelled',
         cancelledAt: FieldValue.serverTimestamp(),
@@ -77,11 +99,13 @@ export default async function handler(req, res) {
           status: 'Cancelled',
           at: new Date().toISOString(),
           by: adminEmail,
-          note: reason ? `Cancelled by admin: ${reason}` : 'Cancelled by admin'
+          note
         })
       };
 
-      if (isPaid) {
+      if (hasStockIssue) {
+        updateData.stockRestored = false;
+      } else if (isPaid) {
         updateData.stockRestored = true;
       }
 
@@ -90,6 +114,8 @@ export default async function handler(req, res) {
       return {
         success: true,
         isPaid,
+        hasStockIssue,
+        skippedProductIds,
         transactionId: orderData.transactionId || null,
         orderId: orderData.orderId || firebase_order_id
       };
@@ -99,17 +125,24 @@ export default async function handler(req, res) {
       ? `Razorpay refund must be done manually in the Razorpay dashboard for Payment ID: ${txResult.transactionId}`
       : null;
 
+    const stockNote = txResult.hasStockIssue
+      ? 'Oversold order: check stock manually'
+      : null;
+
     return res.status(200).json({
       success: true,
       message: 'Order cancelled successfully',
       isPaid: txResult.isPaid,
       transactionId: txResult.transactionId,
-      refundNote
+      refundNote,
+      stockNote,
+      skippedProductIds: txResult.skippedProductIds
     });
   } catch (error) {
     console.error('admin-cancel-order error:', error);
-    return res.status(error.status || 500).json({
-      error: error.message || 'Internal Server Error'
+    const status = error.status || 500;
+    return res.status(status).json({
+      error: status < 500 ? (error.message || 'Request failed') : 'Internal server error'
     });
   }
 }

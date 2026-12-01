@@ -16,7 +16,7 @@ const Footer = () => {
                 <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>
               </svg>
             </a>
-            <a href="http://www.youtube.com/@Alangaramimitationjewellery" target="_blank" rel="noopener noreferrer" className="hover:text-charcoal hover:-translate-y-1 transition-all duration-300" aria-label="YouTube">
+            <a href="https://www.youtube.com/@Alangaramimitationjewellery" target="_blank" rel="noopener noreferrer" className="hover:text-charcoal hover:-translate-y-1 transition-all duration-300" aria-label="YouTube">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" className="md:w-[24px] md:h-[24px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M22.54 6.42a2.78 2.78 0 0 0-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 0 0-1.94 2A29 29 0 0 0 1 11.75a29 29 0 0 0 .46 5.33A2.78 2.78 0 0 0 3.4 19c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 0 0 1.94-2 29 29 0 0 0 .46-5.25 29 29 0 0 0-.46-5.33z"/>
                 <polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02"/>
@@ -34,11 +34,17 @@ const Footer = () => {
               <rect width="20" height="16" x="2" y="4" rx="2"/>
               <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
             </svg>
-            <span className="text-[10px] md:text-[14px] font-sans tracking-wide break-all text-center md:text-left">alangaramimitationjewellery@gmail.com</span>
+            <a href="mailto:alangaramimitationjewellery@gmail.com" className="text-[11px] md:text-[14px] font-sans tracking-wide break-all text-center md:text-left hover:text-charcoal transition-colors">alangaramimitationjewellery@gmail.com</a>
+          </div>
+
+          <div className="mt-2 flex items-center justify-center md:justify-start gap-2 text-charcoal/80 text-[11px] md:text-[13px] font-sans">
+            <a href="tel:+916374292001" className="hover:text-charcoal transition-colors">+91 63742 92001</a>
           </div>
 
           {/* MOBILE ONLY: LEGAL LINKS COMPACT ROW */}
           <div className="md:hidden flex flex-wrap justify-center items-center gap-x-3 gap-y-1 text-[11px] text-charcoal/70 mt-4 pt-3 border-t border-charcoal/5 w-full">
+            <Link to="/contact" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:text-charcoal transition-colors">Contact</Link>
+            <span>•</span>
             <Link to="/terms" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:text-charcoal transition-colors">Terms</Link>
             <span>•</span>
             <Link to="/privacy" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:text-charcoal transition-colors">Privacy</Link>
@@ -82,7 +88,7 @@ const Footer = () => {
       </div>
       
       {/* COPYRIGHT */}
-      <div className="text-center text-[9px] md:text-[13px] tracking-wide text-charcoal/80 pt-4 md:pt-8 border-t border-charcoal/10 flex flex-col md:block gap-0.5 md:gap-1">
+      <div className="text-center text-[11px] md:text-[13px] tracking-wide text-charcoal/80 pt-4 md:pt-8 border-t border-charcoal/10 flex flex-col md:block gap-0.5 md:gap-1">
         <span>© {new Date().getFullYear()} Alangaram Imitation Jewellery. All rights reserved.</span>
         <span className="hidden md:inline"> | </span>
         <span>Developed by <a href="https://portfolio-dinesh-karthick.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-charcoal hover:text-black transition-colors underline decoration-charcoal/40 underline-offset-2 font-medium">Dinesh Karthick Durgadas</a></span>

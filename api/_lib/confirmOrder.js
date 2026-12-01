@@ -4,7 +4,8 @@ import { sendOrderEmail, sendTelegramOrderAlert, sendTelegramIssueAlert } from '
 
 export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayPaymentId, paidAmountPaise, source, expectedUserId }) {
   if (!adminDb) {
-    const err = new Error('Database unavailable');
+    console.error('confirmOrder: adminDb is not initialized');
+    const err = new Error('Service temporarily unavailable');
     err.status = 500;
     throw err;
   }
@@ -12,7 +13,8 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
   const key_id = process.env.RAZORPAY_KEY_ID;
   const key_secret = process.env.RAZORPAY_KEY_SECRET;
   if (!key_id || !key_secret) {
-    const err = new Error('Payment gateway configuration error');
+    console.error('confirmOrder: Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET');
+    const err = new Error('Payment service unavailable');
     err.status = 500;
     throw err;
   }
@@ -20,12 +22,13 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
   const rzpOrderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
     headers: {
       Authorization: 'Basic ' + Buffer.from(`${key_id}:${key_secret}`).toString('base64')
-    }
+    },
+    signal: AbortSignal.timeout(8000)
   });
 
   if (!rzpOrderRes.ok) {
     const err = new Error(`Failed to fetch Razorpay order: ${rzpOrderRes.status}`);
-    err.status = rzpOrderRes.status >= 500 ? 500 : 400;
+    err.status = (rzpOrderRes.status >= 500 || rzpOrderRes.status === 429 || rzpOrderRes.status === 401) ? 500 : 400;
     throw err;
   }
 
@@ -84,13 +87,37 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
       throw err;
     }
 
-    // Verify paid amount if provided
-    if (paidAmountPaise != null) {
+    // Verify paid amount (always falling back to Razorpay order amount_paid / amount)
+    const effectivePaidPaise = paidAmountPaise != null
+      ? paidAmountPaise
+      : (rzpOrderData.amount_paid ?? rzpOrderData.amount);
+    if (effectivePaidPaise != null) {
       const expectedPaise = Math.round(Number(orderData.totalAmount) * 100);
-      const paidPaiseNum = Number(paidAmountPaise);
+      const paidPaiseNum = Number(effectivePaidPaise);
       if (paidPaiseNum !== expectedPaise) {
+        const alertsSent = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
+        const existingMismatches = Array.isArray(orderData.paymentMismatches) ? orderData.paymentMismatches : [];
+        const mismatchExists = existingMismatches.some(m => m?.paymentId === razorpayPaymentId);
+        const mismatchAlertKey = `amount_mismatch:${razorpayPaymentId}`;
+        const shouldAlert = !alertsSent.includes(mismatchAlertKey);
+        if (!mismatchExists || shouldAlert) {
+          const updateData = {};
+          if (!mismatchExists) {
+            updateData.paymentMismatches = FieldValue.arrayUnion({
+              paymentId: razorpayPaymentId,
+              paidPaise: paidPaiseNum,
+              expectedPaise,
+              at: new Date().toISOString()
+            });
+          }
+          if (shouldAlert) {
+            updateData.alertsSent = FieldValue.arrayUnion(mismatchAlertKey);
+          }
+          transaction.update(orderRef, updateData);
+        }
         return {
           mismatch: true,
+          shouldAlert,
           order: { ...orderData, id: orderDoc.id },
           paymentId: razorpayPaymentId,
           paidPaise: paidPaiseNum,
@@ -169,19 +196,7 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
   });
 
   if (txResult.mismatch) {
-    const { order, paymentId, paidPaise, expectedPaise } = txResult;
-    const alertsSent = Array.isArray(order.alertsSent) ? order.alertsSent : [];
-    const shouldAlert = !alertsSent.includes('amount_mismatch');
-    const updatedAlerts = shouldAlert ? [...alertsSent, 'amount_mismatch'] : alertsSent;
-
-    await orderRef.update({
-      paymentMismatch: {
-        paymentId,
-        paidPaise,
-        expectedPaise
-      },
-      alertsSent: updatedAlerts
-    });
+    const { order, shouldAlert, paidPaise, expectedPaise } = txResult;
 
     if (shouldAlert) {
       const paidRupees = paidPaise / 100;
@@ -207,4 +222,56 @@ export async function confirmOrder({ firebaseOrderId, razorpayOrderId, razorpayP
   }
 
   return txResult;
+}
+
+/**
+ * Atomically records an extra payment on an already-confirmed order and
+ * sends at most one Telegram alert per paymentId.
+ */
+export async function recordExtraPayment({ firebaseOrderId, razorpayPaymentId, amountRupees }) {
+  if (!adminDb || !firebaseOrderId || !razorpayPaymentId) return;
+
+  const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
+  const alertKey = `extra_payment:${razorpayPaymentId}`;
+
+  const txResult = await adminDb.runTransaction(async (transaction) => {
+    const orderDoc = await transaction.get(orderRef);
+    if (!orderDoc.exists) return null;
+
+    const orderData = orderDoc.data();
+    const existingExtra = Array.isArray(orderData.extraPayments) ? orderData.extraPayments : [];
+    const alertsSent = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
+    const alreadyRecorded = existingExtra.some(e => e?.paymentId === razorpayPaymentId);
+    const shouldAlert = !alreadyRecorded && !alertsSent.includes(alertKey);
+
+    if (alreadyRecorded && alertsSent.includes(alertKey)) {
+      return { shouldAlert: false, order: null };
+    }
+
+    const updateData = {};
+    if (!alreadyRecorded) {
+      updateData.extraPayments = FieldValue.arrayUnion({
+        paymentId: razorpayPaymentId,
+        amount: amountRupees != null ? amountRupees : 0,
+        at: new Date().toISOString()
+      });
+    }
+    if (!alertsSent.includes(alertKey)) {
+      updateData.alertsSent = FieldValue.arrayUnion(alertKey);
+    }
+
+    if (Object.keys(updateData).length > 0) {
+      transaction.update(orderRef, updateData);
+    }
+
+    return { shouldAlert, order: { ...orderData, id: orderDoc.id } };
+  });
+
+  if (txResult?.shouldAlert && txResult.order) {
+    const paidRupees = amountRupees != null ? amountRupees : (txResult.order.totalAmount || 0);
+    const alertText = txResult.order.status === 'Cancelled'
+      ? `Payment received for a CANCELLED order (${razorpayPaymentId}, ₹${paidRupees}). Refund in Razorpay.`
+      : `Customer paid ₹${paidRupees} again (${razorpayPaymentId}). Refund in Razorpay.`;
+    await sendTelegramIssueAlert(txResult.order, 'extra_payment', alertText);
+  }
 }

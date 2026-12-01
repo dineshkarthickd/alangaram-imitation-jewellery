@@ -3,7 +3,7 @@
 local_branch_name="$(git rev-parse --abbrev-ref HEAD)"
 
 # Define the allowed branch name formats
-valid_branch_regex="^(main|develop|feature/[a-z0-9-]+|bugfix/[a-z0-9-]+|hotfix/[a-z0-9-]+|release/[a-z0-9.-]+)$"
+valid_branch_regex="^(HEAD|main|develop|feature/[a-z0-9-]+|bugfix/[a-z0-9-]+|hotfix/[a-z0-9-]+|release/[a-z0-9.-]+)$"
 
 message="
 🚨 ERROR: Invalid branch name!

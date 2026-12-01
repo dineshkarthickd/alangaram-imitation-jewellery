@@ -1,19 +1,40 @@
 import { useState, useEffect } from 'react';
-import { User, ShoppingBag, Menu, X, Heart } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { User, ShoppingBag, Menu, X, Heart, ChevronDown } from 'lucide-react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
+import { lockScroll, unlockScroll } from '../utils/scrollLock';
 
-const Navbar = () => {
+interface NavbarProps {
+  onMobileMenuOpenChange?: (open: boolean) => void;
+}
+
+const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    onMobileMenuOpenChange?.(isMobileMenuOpen);
+  }, [isMobileMenuOpen, onMobileMenuOpenChange]);
+  const [isProductsMenuOpen, setIsProductsMenuOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
   const { cartCount } = useCart();
   const { wishlistCount } = useWishlist();
   const { currentUser, signInWithGoogle, signOut, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   
+  const handleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+    } catch (err: any) {
+      if (err?.code !== 'auth/popup-closed-by-user') {
+        console.error('Google sign-in failed:', err);
+      }
+    }
+  };
+
   const handleLogout = async () => {
     await signOut();
     setIsMobileMenuOpen(false);
@@ -35,13 +56,31 @@ const Navbar = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Prevent scrolling when mobile menu is open
+  // Close menus on route change
   useEffect(() => {
-    if (isMobileMenuOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
-    }
+    setIsMobileMenuOpen(false);
+    setIsProductsMenuOpen(false);
+  }, [pathname, search]);
+
+  // Close mobile menu on Escape key
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileMenuOpen]);
+
+  // Prevent scrolling when mobile menu is open using ref-counted html scroll lock
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    lockScroll();
+    return () => {
+      unlockScroll();
+    };
   }, [isMobileMenuOpen]);
 
   return (
@@ -58,8 +97,11 @@ const Navbar = () => {
           {/* MOBILE HAMBURGER BUTTON */}
           <div className="md:hidden flex-1 flex justify-start">
             <button 
+              type="button"
               onClick={() => setIsMobileMenuOpen(true)}
-              className="text-charcoal hover:opacity-70 transition-opacity p-1"
+              aria-label="Open menu"
+              aria-expanded={isMobileMenuOpen}
+              className="text-charcoal hover:opacity-70 transition-opacity min-w-[40px] min-h-[40px] flex items-center justify-center -ml-2"
             >
               <Menu size={20} strokeWidth={1.2} />
             </button>
@@ -69,33 +111,52 @@ const Navbar = () => {
           <div className="hidden md:flex flex-1 justify-start items-center space-x-8 lg:space-x-10 text-[15px] lg:text-[16px] font-serif tracking-wide font-medium text-charcoal">
             <Link to="/" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:opacity-70 transition-opacity">Home</Link>
             
-            <div className="relative group">
-              <Link to="/products" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:opacity-70 transition-opacity pb-4">
-                Product
+            <div
+              className="relative group flex items-center gap-1"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setIsProductsMenuOpen(false);
+                }
+              }}
+            >
+              <Link to="/products" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:opacity-70 transition-opacity py-2">
+                Products
               </Link>
-              <div className="absolute top-full left-0 pt-2 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300">
+              <button
+                type="button"
+                aria-expanded={isProductsMenuOpen}
+                aria-label="Toggle Products categories"
+                onClick={() => setIsProductsMenuOpen(prev => !prev)}
+                className="p-1 hover:opacity-70 transition-opacity"
+              >
+                <ChevronDown size={14} className={`transition-transform duration-200 ${isProductsMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+              <div className={`absolute top-full left-0 pt-2 transition-all duration-300 group-hover:opacity-100 group-hover:visible group-has-[:focus-visible]:opacity-100 group-has-[:focus-visible]:visible ${isProductsMenuOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}`}>
                 <div className="bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 flex flex-col min-w-[220px] py-3 rounded-sm">
-                  <Link to="/products?category=forming" className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=forming" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Forming Jewellery
                   </Link>
-                  <Link to="/products?category=imitation" className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=imitation" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Imitation Jewellery
                   </Link>
-                                    <Link to="/products?category=Gold Plating" className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=Gold Plating" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Gold Plating Jewellery
                   </Link>
-<Link to="/products?category=combo" className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
-                      Combo Jewellery
-                    </Link>
-                  </div>
+                  <Link to="/products?category=combo" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); setIsProductsMenuOpen(false); }} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                    Combo Jewellery
+                  </Link>
                 </div>
               </div>
+            </div>
               
               {currentUser && (
                 <Link to="/my-orders" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:opacity-70 transition-opacity whitespace-nowrap">
                   My Orders
                 </Link>
               )}
+              <Link to="/contact" className="hover:opacity-70 transition-opacity whitespace-nowrap">
+                Contact
+              </Link>
             </div>
 
           {/* CENTER: THE ROYAL LOGO */}
@@ -110,7 +171,7 @@ const Navbar = () => {
                 <span className={`font-serif text-charcoal leading-none tracking-tight transition-all duration-500 ${isScrolled ? 'text-lg md:text-xl' : 'text-xl md:text-3xl'}`}>
                   Alangaram
                 </span>
-                <span className={`font-sans tracking-[0.2em] font-medium uppercase text-charcoal transition-all duration-500 ${isScrolled ? 'text-[6px] md:text-[8px] mt-0.5 md:mt-1' : 'text-[6px] md:text-[9px] mt-1 md:mt-1.5'}`}>
+                <span className={`font-sans tracking-[0.2em] font-medium uppercase text-charcoal transition-all duration-500 ${isScrolled ? 'text-[11px] md:text-[11px] mt-0.5 md:mt-1' : 'text-[11px] md:text-[11px] mt-1 md:mt-1.5'}`}>
                   Imitation Jewellery
                 </span>
               </div>
@@ -127,7 +188,7 @@ const Navbar = () => {
                 </Link>
               )}
               <div 
-                className="relative flex items-center justify-center"
+                className={`relative flex items-center justify-center ${!currentUser ? 'group' : ''}`}
                 tabIndex={0}
                 onBlur={(e) => {
                   if (!e.currentTarget.contains(e.relatedTarget)) {
@@ -138,14 +199,16 @@ const Navbar = () => {
                 {currentUser ? (
                   <>
                     <button 
+                      type="button"
                       onClick={() => setIsUserDropdownOpen(prev => !prev)} 
-                      className="block hover:opacity-70 transition-opacity flex-shrink-0"
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center hover:opacity-70 transition-opacity flex-shrink-0"
                       aria-label="User menu"
+                      aria-expanded={isUserDropdownOpen}
                     >
                       {currentUser.photoURL ? (
                         <img src={currentUser.photoURL} alt="Profile" referrerPolicy="no-referrer" className="w-[18px] h-[18px] md:w-[22px] md:h-[22px] min-w-[18px] md:min-w-[22px] rounded-full object-cover border border-charcoal/20 flex-shrink-0" />
                       ) : (
-                        <div className="w-[18px] h-[18px] md:w-[22px] md:h-[22px] min-w-[18px] md:min-w-[22px] rounded-full bg-charcoal text-white flex items-center justify-center text-[8px] md:text-[10px] font-sans font-bold flex-shrink-0">
+                        <div className="w-[18px] h-[18px] md:w-[22px] md:h-[22px] min-w-[18px] md:min-w-[22px] rounded-full bg-charcoal text-white flex items-center justify-center text-[11px] font-sans font-bold flex-shrink-0">
                           {currentUser.displayName?.charAt(0) || 'U'}
                         </div>
                       )}
@@ -182,33 +245,42 @@ const Navbar = () => {
                   </>
                 ) : (
                   <>
-                    <button onClick={signInWithGoogle} className="block hover:opacity-70 transition-opacity">
+                    <button
+                      type="button"
+                      onClick={handleSignIn}
+                      aria-label="Sign in with Google"
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center hover:opacity-70 transition-opacity"
+                    >
                       <User strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px]" />
                     </button>
                     {/* Hover Dropdown (Desktop Only) */}
-                    <div className="absolute top-full right-1/2 translate-x-1/2 pt-4 opacity-0 invisible md:group-hover:opacity-100 md:group-hover:visible transition-all duration-300 z-50">
-                      <button onClick={signInWithGoogle} className="hidden md:block bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 px-5 py-2 rounded-sm text-sm text-charcoal/80 hover:text-charcoal whitespace-nowrap">
+                    <div className="absolute top-full right-1/2 translate-x-1/2 pt-4 opacity-0 invisible pointer-events-none md:group-hover:opacity-100 md:group-hover:visible md:group-hover:pointer-events-auto transition-all duration-300 z-50">
+                      <button type="button" onClick={handleSignIn} className="hidden md:block bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 px-5 py-2 rounded-sm text-sm text-charcoal/80 hover:text-charcoal whitespace-nowrap">
                         Login
                       </button>
                     </div>
                   </>
                 )}
               </div>
-              <Link to="/wishlist" className="relative hover:opacity-70 transition-opacity flex items-center flex-shrink-0">
-                <Heart strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
-                {wishlistCount > 0 && (
-                  <span className="absolute -top-1 -right-1.5 bg-charcoal text-white text-[7px] md:text-[9px] font-bold w-[12px] h-[12px] md:w-[16px] md:h-[16px] rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
-                    {wishlistCount}
-                  </span>
-                )}
+              <Link to="/wishlist" aria-label="Wishlist" className="min-w-[40px] min-h-[40px] hover:opacity-70 transition-opacity flex items-center justify-center flex-shrink-0">
+                <span className="relative inline-flex items-center">
+                  <Heart strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
+                  {wishlistCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 bg-charcoal text-white text-[11px] md:text-[10px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
+                      {wishlistCount > 9 ? '9+' : wishlistCount}
+                    </span>
+                  )}
+                </span>
               </Link>
-              <Link to="/cart" className="relative hover:opacity-70 transition-opacity flex items-center flex-shrink-0">
-                <ShoppingBag strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
-                {cartCount > 0 && (
-                  <span className="absolute -top-1 -right-1.5 bg-charcoal text-white text-[7px] md:text-[9px] font-bold w-[12px] h-[12px] md:w-[16px] md:h-[16px] rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
-                    {cartCount}
-                  </span>
-                )}
+              <Link to="/cart" aria-label="Shopping cart" className="min-w-[40px] min-h-[40px] hover:opacity-70 transition-opacity flex items-center justify-center flex-shrink-0 -mr-2">
+                <span className="relative inline-flex items-center">
+                  <ShoppingBag strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
+                  {cartCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 bg-charcoal text-white text-[11px] md:text-[10px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
+                      {cartCount > 9 ? '9+' : cartCount}
+                    </span>
+                  )}
+                </span>
               </Link>
             </div>
           </div>
@@ -228,6 +300,7 @@ const Navbar = () => {
 
       {/* 2. The Glass Sidebar Panel */}
       <div 
+        inert={!isMobileMenuOpen}
         className={`fixed top-0 left-0 h-full w-[75%] max-w-[300px] bg-cream shadow-2xl z-[100] flex flex-col md:hidden transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
@@ -236,11 +309,13 @@ const Navbar = () => {
         <div className="flex justify-between items-center p-5 border-b border-charcoal/10">
           <Link to="/" onClick={() => setIsMobileMenuOpen(false)} className="flex flex-col items-start">
             <span className="font-serif text-xl text-charcoal leading-none tracking-tight">Alangaram</span>
-            <span className="font-sans text-[7px] tracking-[0.2em] uppercase text-charcoal/70 mt-1">Imitation Jewellery</span>
+            <span className="font-sans text-[11px] tracking-[0.2em] uppercase text-charcoal/70 mt-1">Imitation Jewellery</span>
           </Link>
           <button 
+            type="button"
             onClick={() => setIsMobileMenuOpen(false)}
-            className="text-charcoal hover:opacity-50 transition-opacity p-2 -mr-2"
+            aria-label="Close menu"
+            className="text-charcoal hover:opacity-50 transition-opacity min-w-[40px] min-h-[40px] flex items-center justify-center -mr-2"
           >
             <X size={18} strokeWidth={1.2} />
           </button>
@@ -284,6 +359,10 @@ const Navbar = () => {
             </Link>
           )}
 
+          <Link to="/contact" onClick={() => setIsMobileMenuOpen(false)} className="text-lg font-serif text-charcoal hover:text-gold transition-colors mt-2 block">
+            Contact
+          </Link>
+
           {/* Mobile Auth Button */}
           <div className="pt-5 mt-2 border-t border-charcoal/10">
             {currentUser ? (
@@ -309,7 +388,7 @@ const Navbar = () => {
               <button 
                 onClick={() => {
                   setIsMobileMenuOpen(false);
-                  signInWithGoogle();
+                  handleSignIn();
                 }}
                 className="flex items-center space-x-3 text-lg font-serif text-charcoal hover:text-gold transition-colors w-full text-left"
               >
@@ -321,9 +400,16 @@ const Navbar = () => {
         </div>
 
         {/* Sidebar Footer Accent */}
-        <div className="p-6 bg-cream-dark mt-auto border-t border-charcoal/5">
-          <p className="text-[9px] uppercase tracking-widest font-sans text-charcoal/50 mb-1.5">Customer Care</p>
-          <span className="text-[11px] font-serif text-charcoal select-all">alangaramimitationjewellery@gmail.com</span>
+        <div className="p-6 bg-cream-dark mt-auto border-t border-charcoal/5 space-y-1.5">
+          <p className="text-[11px] uppercase tracking-widest font-sans text-charcoal/50">Customer Care</p>
+          <a href="mailto:alangaramimitationjewellery@gmail.com" className="text-[11px] font-serif text-charcoal hover:underline block break-all">
+            alangaramimitationjewellery@gmail.com
+          </a>
+          <div className="flex items-center gap-3 text-[11px] font-sans text-charcoal/80">
+            <a href="tel:+916374292001" className="hover:underline">+91 63742 92001</a>
+            <span>•</span>
+            <a href="https://wa.me/916374292001" target="_blank" rel="noopener noreferrer" className="text-[#C4A47C] hover:underline font-medium">WhatsApp</a>
+          </div>
         </div>
       </div>
     </>

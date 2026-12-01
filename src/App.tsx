@@ -1,6 +1,8 @@
-import { useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { BrowserRouter as Router, Routes, Route, useLocation, useNavigationType } from 'react-router-dom';
 import Lenis from 'lenis';
+import 'lenis/dist/lenis.css';
+import { setLenisInstance } from './utils/scrollLock';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import WhatsAppButton from './components/WhatsAppButton';
@@ -23,11 +25,63 @@ import Refunds from './pages/Refunds';
 import Shipping from './pages/Shipping';
 import NotFound from './pages/NotFound';
 
+const ROUTE_TITLES: Record<string, string> = {
+  '/': 'Alangaram | Imitation Jewellery',
+  '/cart': 'Shopping Bag | Alangaram Imitation Jewellery',
+  '/checkout': 'Checkout | Alangaram Imitation Jewellery',
+  '/my-orders': 'My Orders | Alangaram Imitation Jewellery',
+  '/wishlist': 'Wishlist | Alangaram Imitation Jewellery',
+  '/admin': 'Admin Dashboard | Alangaram Imitation Jewellery',
+  '/contact': 'Contact Us | Alangaram Imitation Jewellery',
+  '/terms': 'Terms of Service | Alangaram Imitation Jewellery',
+  '/privacy': 'Privacy Policy | Alangaram Imitation Jewellery',
+  '/refunds': 'Refund & Cancellation Policy | Alangaram Imitation Jewellery',
+  '/shipping': 'Shipping Policy | Alangaram Imitation Jewellery',
+};
+
+const SITE_ORIGIN = 'https://alangaramimitationjewellery.vercel.app';
+
+const toTitleCase = (value: string) =>
+  value.toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
+
+const RouteTitle = () => {
+  const { pathname, search } = useLocation();
+  useEffect(() => {
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    const category = pathname === '/products'
+      ? (new URLSearchParams(search).get('category')?.trim().toLowerCase() || '')
+      : '';
+    canonical.href = category && category !== 'all'
+      ? `${SITE_ORIGIN}/products?category=${encodeURIComponent(category)}`
+      : `${SITE_ORIGIN}${pathname}`;
+
+    if (pathname === '/products') {
+      document.title = category && category.toLowerCase() !== 'all'
+        ? `${toTitleCase(category)} | Alangaram Imitation Jewellery`
+        : 'All Jewellery | Alangaram Imitation Jewellery';
+      return;
+    }
+    if (pathname.startsWith('/product/')) {
+      document.title = 'Product | Alangaram Imitation Jewellery';
+      return;
+    }
+    document.title = ROUTE_TITLES[pathname] || 'Page Not Found | Alangaram Imitation Jewellery';
+  }, [pathname, search]);
+  return null;
+};
+
 const ScrollToTop = () => {
   const { pathname } = useLocation();
+  const navigationType = useNavigationType();
   useEffect(() => {
+    if (navigationType === 'POP') return;
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [pathname]);
+  }, [pathname, navigationType]);
   return null;
 };
 
@@ -41,6 +95,8 @@ const PageTransition = ({ children }: { children: React.ReactNode }) => {
 };
 
 function App() {
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
   // Initialize Smooth Scrolling globally
   useEffect(() => {
     const isMobile = window.innerWidth <= 768 || window.matchMedia("(pointer: coarse)").matches;
@@ -53,6 +109,7 @@ function App() {
       gestureOrientation: 'vertical',
       smoothWheel: true,
     });
+    setLenisInstance(lenis);
 
     let rafId: number;
     function raf(time: number) {
@@ -62,6 +119,7 @@ function App() {
     rafId = requestAnimationFrame(raf);
     return () => {
       cancelAnimationFrame(rafId);
+      setLenisInstance(null);
       lenis.destroy();
     };
   }, []);
@@ -72,6 +130,7 @@ function App() {
         <CartProvider>
           <Router>
             <Preloader />
+            <RouteTitle />
             <ScrollToTop />
             <div className="min-h-screen w-full min-w-0 overflow-x-hidden font-sans flex flex-col relative bg-gradient-to-br from-[#FCF1E6] via-[#FDFBF7] to-[#DFEEE8]">
               {/* Fixed Background Botanical Watermarks */}
@@ -87,7 +146,7 @@ function App() {
               </div>
 
               <div className="relative z-10 w-full min-w-0 flex flex-col flex-grow">
-                <Navbar />
+                <Navbar onMobileMenuOpenChange={setIsMobileMenuOpen} />
 
                 <main className="flex-grow w-full min-w-0 flex flex-col">
                   <PageTransition>
@@ -111,7 +170,7 @@ function App() {
                 </main>
 
                 <Footer />
-                <WhatsAppButton />
+                <WhatsAppButton hideOnMobile={isMobileMenuOpen} />
               </div>
             </div>
           </Router>

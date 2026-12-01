@@ -1,17 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ArrowUpRight, Loader2, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWishlist } from '../context/WishlistContext';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { EffectCoverflow, Pagination, Autoplay } from 'swiper/modules';
-import { doc, getDoc, collection, getDocs, query, orderBy } from 'firebase/firestore';
+import { doc, getDoc, collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import 'swiper/css';
 import 'swiper/css/effect-coverflow';
 import 'swiper/css/pagination';
 
 const Home = () => {
-  const [bannerText, setBannerText] = useState('20% OFFER GRAB YOUR OFFERS SOON !!');
+  const [bannerText, setBannerText] = useState('');
   const [bannerDesign, setBannerDesign] = useState<1 | 2 | 3 | 4>(1);
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 
@@ -32,23 +32,30 @@ const Home = () => {
 
   const [featuredProducts, setFeaturedProducts] = useState<any[]>([]);
   const [loadingFeatured, setLoadingFeatured] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+
+  const fetchFeatured = useCallback(async () => {
+    setLoadingFeatured(true);
+    setLoadError(false);
+    try {
+      const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'), limit(20));
+      const snap = await getDocs(q);
+      const loaded = snap.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter((p: any) => !p.archived)
+        .slice(0, 10);
+      setFeaturedProducts(loaded);
+    } catch (error) {
+      console.error("Failed to fetch featured products:", error);
+      setLoadError(true);
+    } finally {
+      setLoadingFeatured(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchFeatured = async () => {
-      setLoadingFeatured(true);
-      try {
-        const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'));
-        const snap = await getDocs(q);
-        const loaded = snap.docs.map(doc => ({ id: doc.id, ...doc.data() })).slice(0, 10);
-        setFeaturedProducts(loaded);
-      } catch (error) {
-        console.error("Failed to fetch featured products:", error);
-      } finally {
-        setLoadingFeatured(false);
-      }
-    };
     fetchFeatured();
-  }, []);
+  }, [fetchFeatured]);
 
   const getBannerDesignClasses = (design: 1 | 2 | 3 | 4) => {
     switch (design) {
@@ -90,21 +97,23 @@ const Home = () => {
       </header>
 
       {/* PROMO MARQUEE */}
-      <div className={`w-full py-2.5 md:py-3.5 overflow-hidden flex whitespace-nowrap transition-colors duration-500 ${getBannerDesignClasses(bannerDesign)}`}>
-        <div className="animate-marquee flex gap-12 md:gap-16 text-[11px] md:text-[13px] tracking-[0.2em] md:tracking-[0.25em] font-medium uppercase items-center opacity-90">
-          {[...Array(10)].map((_, i) => (
-            <React.Fragment key={i}>
-              <span>{bannerText}</span>
-              <span className="text-current opacity-70 text-lg leading-none">✧</span>
-            </React.Fragment>
-          ))}
+      {bannerText.trim().length > 0 && (
+        <div className={`w-full py-2.5 md:py-3.5 overflow-hidden flex whitespace-nowrap transition-colors duration-500 ${getBannerDesignClasses(bannerDesign)}`}>
+          <div className="animate-marquee flex gap-12 md:gap-16 text-[11px] md:text-[13px] tracking-[0.2em] md:tracking-[0.25em] font-medium uppercase items-center opacity-90">
+            {[...Array(10)].map((_, i) => (
+              <React.Fragment key={i}>
+                <span>{bannerText}</span>
+                <span className="text-current opacity-70 text-lg leading-none">✧</span>
+              </React.Fragment>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* FEATURED PIECES */}
       <section className="pt-8 pb-4 md:pt-12 md:pb-8 px-4 md:px-8 w-full max-w-[100vw] md:max-w-7xl mx-auto min-w-0 overflow-hidden">
         <div className="text-center mb-5 md:mb-8 min-w-0">
-          <p className="text-[9px] md:text-sm tracking-widest text-charcoal/60 uppercase mb-1 md:mb-2">Featured Pieces</p>
+          <p className="text-[11px] md:text-sm tracking-widest text-charcoal/60 uppercase mb-1 md:mb-2">Featured Pieces</p>
           <h2 className="text-lg md:text-4xl font-serif text-charcoal">Adorn yourself with quiet beauty.</h2>
         </div>
 
@@ -119,6 +128,17 @@ const Home = () => {
           {loadingFeatured ? (
             <div className="flex justify-center items-center h-[250px] md:h-[350px]">
                <Loader2 className="w-8 h-8 md:w-10 md:h-10 animate-spin text-[#C4A47C]" />
+            </div>
+          ) : loadError ? (
+            <div className="flex flex-col justify-center items-center h-[250px] md:h-[350px] gap-3 text-charcoal/70 text-sm">
+              <p>Couldn't load products.</p>
+              <button
+                type="button"
+                onClick={fetchFeatured}
+                className="btn-luxury btn-luxury-dark px-5 py-2 text-xs"
+              >
+                Retry
+              </button>
             </div>
           ) : featuredProducts.length === 0 ? (
             <div className="flex justify-center items-center h-[250px] md:h-[350px] text-charcoal/50 text-sm">
@@ -141,30 +161,32 @@ const Home = () => {
                 const hasStock = item.stock > 0;
                 return (
                 <SwiperSlide key={item.id} className="!w-[160px] md:!w-[280px]">
-                  <Link to={`/product/${item.id}`} className="group cursor-pointer block pb-4 md:pb-8">
+                  <div className="group block pb-4 md:pb-8">
                     <div className="relative aspect-[3/4] overflow-hidden bg-[#FAF8F5] rounded-lg md:rounded-xl shadow-[0_10px_20px_rgba(0,0,0,0.08)] md:shadow-[0_15px_30px_rgba(0,0,0,0.1)]">
-                      {/* Main Image */}
-                      <img 
-                        src={item.images[0]} 
-                        alt={item.name} 
-                        className={`absolute inset-0 w-full h-full object-cover md:mix-blend-multiply transition-all duration-700 ${item.images.length > 1 ? 'group-hover:opacity-0' : 'group-hover:scale-105'}`}
-                        loading="lazy"
-                      />
-                      {/* Model Image */}
-                      {item.images.length > 1 && (
+                      <Link to={`/product/${item.id}`} className="block w-full h-full cursor-pointer" aria-label={item.name}>
+                        {/* Main Image */}
                         <img 
-                          src={item.images[1]} 
-                          alt={`${item.name} worn`} 
-                          className="absolute inset-0 w-full h-full object-cover md:mix-blend-multiply opacity-0 transition-all duration-700 group-hover:opacity-100 group-hover:scale-105"
+                          src={item.images[0]} 
+                          alt={item.name} 
+                          className={`absolute inset-0 w-full h-full object-cover md:mix-blend-multiply transition-all duration-700 ${item.images.length > 1 ? 'group-hover:opacity-0' : 'group-hover:scale-105'}`}
                           loading="lazy"
                         />
-                      )}
-                      <div className="absolute inset-0 bg-black/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                        {/* Model Image */}
+                        {item.images.length > 1 && (
+                          <img 
+                            src={item.images[1]} 
+                            alt={`${item.name} worn`} 
+                            className="absolute inset-0 w-full h-full object-cover md:mix-blend-multiply opacity-0 transition-all duration-700 group-hover:opacity-100 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-black/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                      </Link>
                       
                       {/* Wishlist Button */}
                       <button 
-                        onClick={(e) => {
-                          e.preventDefault();
+                        type="button"
+                        onClick={() => {
                           if (isInWishlist(item.id)) {
                             removeFromWishlist(item.id);
                           } else {
@@ -189,18 +211,18 @@ const Home = () => {
 
                       <div className="absolute top-4 right-4 flex flex-col gap-2 items-end z-10 pointer-events-none">
                         {!hasStock && (
-                          <div className="bg-red-900/90 text-white text-[10px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                          <div className="bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                             OUT OF STOCK
                           </div>
                         )}
                         {hasStock && item.hasOffer && (
-                          <div className="bg-[#C4A47C] text-white text-[10px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                          <div className="bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2.5 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                             {item.offerPercentage}% OFF
                           </div>
                         )}
                       </div>
                     </div>
-                  </Link>
+                  </div>
                 </SwiperSlide>
                 );
               })}

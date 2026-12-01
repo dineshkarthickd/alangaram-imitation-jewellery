@@ -14,7 +14,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
   const { currentUser } = useAuth();
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [mainImage, setMainImage] = useState<File | null>(null);
   const [modelImage, setModelImage] = useState<File | null>(null);
   const [mainPreview, setMainPreview] = useState<string | null>(null);
@@ -35,13 +35,14 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const loadedStockRef = useRef<number | null>(null);
+  const modelInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (editingProduct) {
       const initStock = Number(editingProduct.stock);
       loadedStockRef.current = Number.isFinite(initStock) ? initStock : 0;
       setFormData({
-        productId: editingProduct.productId.replace('#', ''),
+        productId: String(editingProduct.productId ?? '').replace('#', ''),
         name: editingProduct.name,
         price: String(editingProduct.basePrice),
         hasOffer: editingProduct.hasOffer,
@@ -49,17 +50,19 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
         category: editingProduct.category,
         subcategories: editingProduct.subcategories || [],
         sizes: editingProduct.sizes || [],
-        stock: String(editingProduct.stock),
-        description: editingProduct.description
+        stock: String(Number(editingProduct.stock) || 0),
+        description: editingProduct.description ?? ''
       });
-      setMainPreview(editingProduct.images[0]);
-      if (editingProduct.images.length > 1) {
-        setModelPreview(editingProduct.images[1]);
+      const imgs = Array.isArray(editingProduct.images) ? editingProduct.images : [];
+      setMainPreview(imgs[0] || null);
+      if (imgs.length > 1) {
+        setModelPreview(imgs[1]);
       } else {
         setModelPreview(null);
       }
       setMainImage(null);
       setModelImage(null);
+      setSuccessMessage(null);
     } else {
       loadedStockRef.current = null;
       setFormData({ productId: '', name: '', price: '', hasOffer: false, offerPercentage: '', category: '', subcategories: [], sizes: [], stock: '', description: '' });
@@ -69,7 +72,6 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
       setModelImage(null);
     }
     setGlobalError(null);
-    setSuccess(false);
     setFormErrors({});
   }, [editingProduct]);
 
@@ -118,12 +120,24 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
   const handleProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setGlobalError(null);
-    setSuccess(false);
+    setSuccessMessage(null);
 
+    const cleanSku = formData.productId.trim();
+    const cleanName = formData.name.trim();
+    const cleanDesc = formData.description.trim();
+
+    const initialSku = editingProduct?.productId?.replace('#', '').trim();
+    const isUnchangedEditSku = Boolean(editingProduct && cleanSku === initialSku);
     const errors: Record<string, string> = {};
     if (!editingProduct && !mainImage) errors.mainImage = "Product Image is required";
-    if (!formData.productId) errors.productId = "Product ID is required";
-    if (!formData.name) errors.name = "Product Name is required";
+    if (!cleanSku) {
+      errors.productId = "Product ID is required";
+    } else if (!isUnchangedEditSku && !/^\d+$/.test(cleanSku)) {
+      errors.productId = "Product ID (SKU) must contain only digits";
+    } else if (!isUnchangedEditSku && /^0\d/.test(cleanSku)) {
+      errors.productId = "Product ID must not start with 0";
+    }
+    if (!cleanName) errors.name = "Product Name is required";
     
     const numPrice = Number(formData.price);
     if (!formData.price || isNaN(numPrice) || numPrice <= 0) {
@@ -142,7 +156,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
     if (formData.subcategories.includes('Bangle') && formData.sizes.length === 0) {
       errors.sizes = "Please select at least one bangle size";
     }
-    if (!formData.description) errors.description = "Description is required";
+    if (!cleanDesc) errors.description = "Description is required";
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -154,7 +168,8 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
     setLoading(true);
 
     try {
-      const fullProductId = `#${formData.productId}`;
+      const wasEditing = Boolean(editingProduct);
+      const fullProductId = `#${cleanSku}`;
 
       // 1. Validate Duplicate Product ID (Ignore current product if editing)
       const q = query(collection(db, "products"), where("productId", "==", fullProductId));
@@ -178,12 +193,17 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
         const discount = basePrice * (Number(formData.offerPercentage) / 100);
         finalPrice = Math.round(basePrice - discount);
       }
+      if (finalPrice < 1) {
+        setFormErrors({ offerPercentage: 'Final price after offer must be at least ₹1' });
+        setLoading(false);
+        return;
+      }
 
       // 4. Save or Update in Firestore
       if (editingProduct) {
         const updatePayload: Record<string, any> = {
           productId: fullProductId,
-          name: formData.name,
+          name: cleanName,
           basePrice: basePrice,
           finalPrice: finalPrice,
           hasOffer: formData.hasOffer,
@@ -191,7 +211,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
           category: formData.category,
           subcategories: formData.subcategories,
           sizes: formData.subcategories.includes('Bangle') ? formData.sizes : [],
-          description: formData.description,
+          description: cleanDesc,
           images: [mainUrl, modelUrl].filter(Boolean)
         };
 
@@ -205,7 +225,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
       } else {
         const productData = {
           productId: fullProductId,
-          name: formData.name,
+          name: cleanName,
           basePrice: basePrice,
           finalPrice: finalPrice,
           hasOffer: formData.hasOffer,
@@ -213,7 +233,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
           category: formData.category,
           subcategories: formData.subcategories,
           sizes: formData.subcategories.includes('Bangle') ? formData.sizes : [],
-          description: formData.description,
+          description: cleanDesc,
           stock: Number(formData.stock),
           images: [mainUrl, modelUrl].filter(Boolean),
           createdAt: new Date()
@@ -221,7 +241,11 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
         await addDoc(collection(db, "products"), productData);
       }
 
-      setSuccess(true);
+      setSuccessMessage(
+        wasEditing
+          ? 'Product updated'
+          : 'Product successfully added to inventory and Cloudinary!'
+      );
       scrollToTop();
       
       // Reset form
@@ -253,10 +277,10 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
           <p className="font-medium text-[10px] md:text-sm">{globalError}</p>
         </div>
       )}
-      {success && !globalError && (
+      {successMessage && !globalError && (
         <div className="mb-8 p-4 bg-green-50 border border-green-200 rounded-lg flex items-center gap-3 text-green-700 shadow-sm min-w-0">
           <CheckCircle2 size={20} className="flex-shrink-0" />
-          <p className="text-[10px] md:text-sm">{editingProduct ? 'Product successfully updated!' : 'Product successfully added to inventory and Cloudinary!'}</p>
+          <p className="text-[10px] md:text-sm">{successMessage}</p>
         </div>
       )}
 
@@ -315,20 +339,37 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
             </div>
 
             {/* Model Image */}
-            <label className="flex flex-col items-center justify-center w-full h-40 md:h-56 border-2 border-charcoal/20 border-dashed rounded-xl cursor-pointer bg-cream/30 hover:bg-cream/70 transition-colors overflow-hidden relative min-w-0">
-              {modelPreview ? <img src={modelPreview} className="w-full h-full object-contain" /> : (
-                <div className="flex flex-col items-center text-center p-4 min-w-0">
-                  <Upload className="w-6 h-6 md:w-8 md:h-8 mb-2 text-charcoal/40" />
-                  <p className="text-[10px] md:text-sm font-semibold text-charcoal/70">Model Image <span className="font-normal text-[10px] md:text-xs opacity-70">(Optional)</span></p>
-                  <p className="text-[10px] md:text-xs text-charcoal/50 mt-1">Model wearing the item</p>
-                </div>
+            <div className="min-w-0">
+              <label className="flex flex-col items-center justify-center w-full h-40 md:h-56 border-2 border-charcoal/20 border-dashed rounded-xl cursor-pointer bg-cream/30 hover:bg-cream/70 transition-colors overflow-hidden relative min-w-0">
+                {modelPreview ? <img src={modelPreview} className="w-full h-full object-contain" /> : (
+                  <div className="flex flex-col items-center text-center p-4 min-w-0">
+                    <Upload className="w-6 h-6 md:w-8 md:h-8 mb-2 text-charcoal/40" />
+                    <p className="text-[10px] md:text-sm font-semibold text-charcoal/70">Model Image <span className="font-normal text-[10px] md:text-xs opacity-70">(Optional)</span></p>
+                    <p className="text-[10px] md:text-xs text-charcoal/50 mt-1">Model wearing the item</p>
+                  </div>
+                )}
+                <input ref={modelInputRef} type="file" className="hidden" accept="image/*" onChange={(e) => {
+                  if (e.target.files && e.target.files[0]) {
+                    setModelImage(e.target.files[0]); setModelPreview(URL.createObjectURL(e.target.files[0]));
+                  }
+                }} />
+              </label>
+              {editingProduct && modelPreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModelImage(null);
+                    setModelPreview(null);
+                    if (modelInputRef.current) {
+                      modelInputRef.current.value = '';
+                    }
+                  }}
+                  className="mt-2 text-[11px] md:text-xs text-red-600 hover:text-red-700 font-medium underline"
+                >
+                  Remove model image
+                </button>
               )}
-              <input type="file" className="hidden" accept="image/*" onChange={(e) => {
-                if (e.target.files && e.target.files[0]) {
-                  setModelImage(e.target.files[0]); setModelPreview(URL.createObjectURL(e.target.files[0]));
-                }
-              }} />
-            </label>
+            </div>
           </div>
         </div>
 
@@ -362,7 +403,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
               <div className="min-w-0">
                 <label className="block text-[10px] md:text-sm uppercase tracking-wider text-charcoal/70 mb-2">Discount Percentage (%)</label>
                 <input 
-                  type="number" placeholder="e.g. 20" min="1" max="99"
+                  type="number" placeholder="e.g. 20" min="1" max="90"
                   className={`w-full bg-transparent border-b py-2 md:py-3 outline-none font-bold transition-colors text-[10px] md:text-sm ${formErrors.offerPercentage ? 'border-red-500 text-red-500' : 'border-[#C4A47C] focus:border-[#C4A47C] text-[#C4A47C]'}`}
                   value={formData.offerPercentage} onChange={(e) => { setFormData({...formData, offerPercentage: e.target.value}); setFormErrors({...formErrors, offerPercentage: ''}); }}
                 />
@@ -378,7 +419,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
         {/* Stock & Category */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 min-w-0">
           <div className="min-w-0">
-            <label className="block text-[10px] md:text-sm uppercase tracking-wider text-charcoal/70 mb-2">Initial Stock Quantity</label>
+            <label className="block text-[10px] md:text-sm uppercase tracking-wider text-charcoal/70 mb-2">{editingProduct ? 'Stock Quantity' : 'Initial Stock Quantity'}</label>
             <input 
               type="number" placeholder="e.g. 10" min="0"
               className={`w-full bg-transparent border-b py-2 md:py-3 outline-none transition-colors text-[10px] md:text-sm ${formErrors.stock ? 'border-red-500' : 'border-charcoal/20 focus:border-[#C4A47C]'}`}
@@ -388,24 +429,27 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
           </div>
           <div className="relative min-w-0">
             <label className="block text-[10px] md:text-sm uppercase tracking-wider text-charcoal/70 mb-2">Category</label>
-            <div 
-              className={`w-full bg-transparent border-b py-2 md:py-3 flex justify-between items-center cursor-pointer transition-colors text-[10px] md:text-sm min-w-0 ${formErrors.category ? 'border-red-500' : 'border-charcoal/20 hover:border-[#C4A47C]'}`}
+            <button
+              type="button"
+              aria-expanded={isCategoryDropdownOpen}
+              className={`w-full text-left bg-transparent border-b py-2 md:py-3 flex justify-between items-center cursor-pointer transition-colors text-[10px] md:text-sm min-w-0 ${formErrors.category ? 'border-red-500' : 'border-charcoal/20 hover:border-[#C4A47C]'}`}
               onClick={() => setIsCategoryDropdownOpen(!isCategoryDropdownOpen)}
             >
               <span className={`truncate pr-2 ${formData.category ? 'text-charcoal' : 'text-charcoal/50'}`}>
                 {formData.category ? `${formData.category} Jewellery` : 'Select Category'}
               </span>
               <ChevronDown size={18} className={`text-charcoal/50 transition-transform duration-300 flex-shrink-0 ${isCategoryDropdownOpen ? 'rotate-180' : ''}`} />
-            </div>
+            </button>
             {formErrors.category && <p className="text-red-500 text-[10px] md:text-xs mt-1.5 animate-fade-in font-medium">{formErrors.category}</p>}
             
             {/* Custom Dropdown Menu */}
             {isCategoryDropdownOpen && (
               <div className="absolute top-full left-0 w-full mt-1 bg-white border border-charcoal/10 rounded-xl shadow-xl z-50 overflow-hidden animate-fade-in">
                 {['Forming', 'Imitation', 'Gold Plating', 'Combo'].map((cat) => (
-                  <div 
+                  <button
+                    type="button"
                     key={cat}
-                    className={`px-4 py-2 md:py-3 cursor-pointer transition-colors text-[10px] md:text-sm ${formData.category === cat ? 'bg-[#C4A47C]/10 text-[#C4A47C] font-medium' : 'text-charcoal hover:bg-charcoal/5'}`}
+                    className={`block w-full text-left px-4 py-2 md:py-3 cursor-pointer transition-colors text-[10px] md:text-sm ${formData.category === cat ? 'bg-[#C4A47C]/10 text-[#C4A47C] font-medium' : 'text-charcoal hover:bg-charcoal/5'}`}
                     onClick={() => {
                       setFormData({...formData, category: cat});
                       setFormErrors({...formErrors, category: ''});
@@ -413,7 +457,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
                     }}
                   >
                     {cat} Jewellery
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

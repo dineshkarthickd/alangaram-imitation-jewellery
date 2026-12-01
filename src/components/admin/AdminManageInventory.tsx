@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { collection, query, orderBy, getDocs, doc, deleteDoc } from 'firebase/firestore';
+import { collection, query, orderBy, getDocs, doc, deleteDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../config/firebase';
-import { AlertTriangle, Loader2, PackageOpen, ArrowLeft, Edit2, Trash2, Search, ChevronDown } from 'lucide-react';
+import { AlertTriangle, Loader2, PackageOpen, ArrowLeft, Edit2, Trash2, Search, ChevronDown, Archive, RotateCcw } from 'lucide-react';
+import { isLowStock, needsRestocking } from '../../utils/inventory';
+import { isPaymentNotCompleted } from '../../utils/orders';
 
 interface AdminManageInventoryProps {
   onEditProduct: (product: any) => void;
@@ -19,7 +21,14 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
   
   const [selectedAdminProduct, setSelectedAdminProduct] = useState<any>(null);
   
-  const [deleteConfirm, setDeleteConfirm] = useState<{ id: string, name: string } | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    id: string;
+    name: string;
+    archived?: boolean;
+    checking?: boolean;
+    blockingOrderIds?: string[];
+    checkError?: boolean;
+  } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
@@ -42,24 +51,91 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
   }, []);
 
   useEffect(() => {
-    const lowCount = productsList.filter(p => p.stock < 3).length;
-    setLowStockCount(lowCount);
+    const restockCount = productsList.filter(needsRestocking).length;
+    setLowStockCount(restockCount);
   }, [productsList, setLowStockCount]);
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
-  const requestProductDelete = (productId: string, productName: string) => {
-    setDeleteConfirm({ id: productId, name: productName });
+  const requestProductDelete = async (productId: string, productName: string, isArchived?: boolean) => {
+    setDeleteConfirm({
+      id: productId,
+      name: productName,
+      archived: isArchived,
+      checking: true,
+      blockingOrderIds: [],
+      checkError: false
+    });
+    try {
+      const openOrdersQ = query(
+        collection(db, 'orders'),
+        where('status', 'in', ['Pending Payment', 'Order Confirmed', 'Shipping', 'Ready to Deliver'])
+      );
+      const snap = await getDocs(openOrdersQ);
+      const blockingOrderIds: string[] = [];
+      for (const d of snap.docs) {
+        const orderData = d.data();
+        if (orderData.status === 'Pending Payment' && isPaymentNotCompleted(orderData)) {
+          continue;
+        }
+        const items = Array.isArray(orderData.items) ? orderData.items : [];
+        if (items.some((item: any) => String(item.productId ?? item.id) === String(productId))) {
+          blockingOrderIds.push(String(orderData.orderId || d.id));
+        }
+      }
+      setDeleteConfirm(prev => prev && prev.id === productId ? { ...prev, checking: false, blockingOrderIds, checkError: false } : prev);
+    } catch (err) {
+      console.error('Error checking open orders before product removal:', err);
+      setDeleteConfirm(prev => prev && prev.id === productId ? { ...prev, checking: false, checkError: true } : prev);
+    }
+  };
+
+  const executeArchive = async () => {
+    if (!deleteConfirm) return;
+    setGlobalError(null);
+    setIsDeleting(true);
+    try {
+      await updateDoc(doc(db, 'products', deleteConfirm.id), { archived: true });
+      setProductsList(prev => prev.map(p => p.id === deleteConfirm.id ? { ...p, archived: true } : p));
+      setSelectedAdminProduct((prev: any) => prev && prev.id === deleteConfirm.id ? { ...prev, archived: true } : prev);
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error('Error archiving product:', error);
+      setGlobalError('Failed to archive product.');
+      scrollToTop();
+      setDeleteConfirm(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const executeUnarchive = async (productId: string, closeModal = false) => {
+    setGlobalError(null);
+    setIsDeleting(true);
+    try {
+      await updateDoc(doc(db, 'products', productId), { archived: false });
+      setProductsList(prev => prev.map(p => p.id === productId ? { ...p, archived: false } : p));
+      setSelectedAdminProduct((prev: any) => prev && prev.id === productId ? { ...prev, archived: false } : prev);
+      if (closeModal) setDeleteConfirm(null);
+    } catch (error) {
+      console.error('Error unarchiving product:', error);
+      setGlobalError('Failed to unarchive product.');
+      scrollToTop();
+      if (closeModal) setDeleteConfirm(null);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const executeDelete = async () => {
-    if (!deleteConfirm) return;
+    if (!deleteConfirm || deleteConfirm.checkError || (deleteConfirm.blockingOrderIds?.length ?? 0) > 0) return;
     setGlobalError(null);
     setIsDeleting(true);
 
     try {
       await deleteDoc(doc(db, "products", deleteConfirm.id));
       setProductsList(prev => prev.filter(p => p.id !== deleteConfirm.id));
+      setSelectedAdminProduct((prev: any) => prev && prev.id === deleteConfirm.id ? null : prev);
       setDeleteConfirm(null);
     } catch (error) {
       console.error("Error deleting:", error);
@@ -71,20 +147,23 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
     }
   };
 
-  const lowStockCount = productsList.filter(p => p.stock < 3).length;
+  const lowStockCount = productsList.filter(needsRestocking).length;
 
   const displayedProducts = productsList.filter(p => {
     let matchesStock = true;
-    if (stockFilter === 'out') matchesStock = Number(p.stock) <= 0;
-    if (stockFilter === 'low') matchesStock = p.stock > 0 && p.stock < 3;
-    if (stockFilter === 'active') matchesStock = p.stock >= 3;
+    if (stockFilter === 'out') matchesStock = !p.archived && Number(p.stock) <= 0;
+    if (stockFilter === 'low') matchesStock = isLowStock(p);
+    if (stockFilter === 'active') matchesStock = !p.archived && Number(p.stock) >= 3;
     
     let matchesCategory = true;
     if (categoryFilter !== 'all') {
       matchesCategory = p.category?.toLowerCase() === categoryFilter.toLowerCase();
     }
     
-    const matchesSearch = !searchQuery || (p.productId || '').toLowerCase().includes(searchQuery.toLowerCase());
+    const qLower = searchQuery.trim().toLowerCase();
+    const matchesSearch = !qLower ||
+      (p.productId || '').toLowerCase().includes(qLower) ||
+      (p.name || '').toLowerCase().includes(qLower);
     
     return matchesStock && matchesSearch && matchesCategory;
   });
@@ -117,15 +196,17 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
         <div className="flex items-center gap-2">
           <span className="text-[10px] md:text-xs text-charcoal/60 uppercase tracking-widest font-medium">Category:</span>
           <div 
+            tabIndex={-1}
             className="relative z-40 min-w-[160px]"
-            tabIndex={0}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node)) {
                 setIsCategoryDropdownOpen(false);
               }
             }}
         >
-          <div 
+          <button 
+            type="button"
+            aria-expanded={isCategoryDropdownOpen}
             onClick={() => setIsCategoryDropdownOpen(!isCategoryDropdownOpen)}
             className={`text-[10px] md:text-sm bg-white border ${isCategoryDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded px-3 py-1.5 md:py-2 outline-none cursor-pointer flex justify-between items-center transition-colors w-full`}
           >
@@ -133,28 +214,29 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
               {categoryFilter === 'all' ? 'All Categories' : categoryFilter}
             </span>
             <ChevronDown size={14} className={`text-charcoal/40 transition-transform ${isCategoryDropdownOpen ? 'rotate-180' : ''}`} />
-          </div>
+          </button>
           
           {isCategoryDropdownOpen && (
             <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden animate-fade-in origin-top">
               {['all', 'Forming', 'Imitation', 'Gold Plating', 'Combo'].map(cat => (
-                <div 
+                <button 
+                  type="button"
                   key={cat} 
                   onClick={() => {
                     setCategoryFilter(cat as any);
                     setIsCategoryDropdownOpen(false);
                   }}
-                  className={`px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${categoryFilter === cat ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
+                  className={`w-full text-left px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${categoryFilter === cat ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
                 >
                   {cat === 'all' ? 'All Categories' : cat}
-                </div>
+                </button>
               ))}
             </div>
           )}
         </div>
         </div>
         <div className="text-[11px] md:text-sm font-medium text-charcoal/70 bg-white px-4 py-2 rounded-lg border border-charcoal/10 shadow-sm whitespace-nowrap self-start md:self-auto">
-          Total Products: <span className="text-[#C4A47C] font-bold text-[12px] md:text-base">{displayedProducts.length}</span>
+          Showing: <span className="text-[#C4A47C] font-bold text-[12px] md:text-base">{displayedProducts.length}</span>
         </div>
       </div>
 
@@ -165,7 +247,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
         </div>
         <input
           type="text"
-          placeholder="Search by Product ID..."
+          placeholder="Search by Product ID or Name..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="w-full bg-white border border-charcoal/10 rounded-xl pl-10 md:pl-12 pr-4 py-2.5 md:py-3 text-[10px] md:text-sm text-charcoal outline-none focus:border-[#C4A47C] transition-colors shadow-sm"
@@ -200,10 +282,19 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                 <div className="w-full flex flex-col justify-between min-w-0">
                   <div className="min-w-0">
                     <div className="flex flex-col md:flex-row items-start justify-between gap-4 mb-2 min-w-0">
-                      <h3 className="text-2xl font-serif text-charcoal truncate w-full">{selectedAdminProduct.name}</h3>
-                      {selectedAdminProduct.stock === 0 ? (
+                      <div className="flex items-center gap-2 flex-wrap min-w-0">
+                        <h3 className="text-2xl font-serif text-charcoal truncate">{selectedAdminProduct.name}</h3>
+                        {selectedAdminProduct.archived && (
+                          <span className="bg-gray-100 text-gray-600 border border-gray-200 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded">
+                            Archived
+                          </span>
+                        )}
+                      </div>
+                      {selectedAdminProduct.archived ? (
+                        <span className="text-[10px] md:text-xs font-medium bg-gray-100 text-gray-600 px-3 py-1 rounded-full whitespace-nowrap">Archived · Stock {selectedAdminProduct.stock}</span>
+                      ) : Number(selectedAdminProduct.stock) <= 0 ? (
                         <span className="text-[10px] md:text-xs font-medium bg-red-100 text-red-700 px-3 py-1 rounded-full whitespace-nowrap">Out of Stock</span>
-                      ) : selectedAdminProduct.stock < 3 ? (
+                      ) : isLowStock(selectedAdminProduct) ? (
                         <span className="text-[10px] md:text-xs font-medium bg-orange-100 text-orange-700 px-3 py-1 rounded-full whitespace-nowrap">Low Stock ({selectedAdminProduct.stock})</span>
                       ) : (
                         <span className="text-[10px] md:text-xs font-medium bg-green-100 text-green-700 px-3 py-1 rounded-full whitespace-nowrap">In Stock ({selectedAdminProduct.stock})</span>
@@ -246,14 +337,24 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                     >
                       <Edit2 size={16} className="block" /> Edit Product
                     </button>
+                    {selectedAdminProduct.archived && (
+                      <button
+                        type="button"
+                        onClick={() => executeUnarchive(selectedAdminProduct.id)}
+                        disabled={isDeleting}
+                        className="flex-1 flex items-center justify-center gap-2 bg-white border border-[#C4A47C] text-[#C4A47C] py-2 md:py-2.5 rounded-md hover:bg-[#C4A47C]/10 transition-colors font-medium text-[10px] md:text-sm disabled:opacity-50"
+                      >
+                        <RotateCcw size={16} className="block" /> Unarchive
+                      </button>
+                    )}
                     <button 
                       onClick={() => {
-                        requestProductDelete(selectedAdminProduct.id, selectedAdminProduct.name);
+                        requestProductDelete(selectedAdminProduct.id, selectedAdminProduct.name, selectedAdminProduct.archived);
                         setSelectedAdminProduct(null);
                       }}
                       className="flex-1 flex items-center justify-center gap-2 bg-white border border-red-200 text-red-600 py-2 md:py-2.5 rounded-md hover:bg-red-50 hover:border-red-300 transition-colors font-medium text-[10px] md:text-sm"
                     >
-                      <Trash2 size={16} className="block" /> Delete Product
+                      <Trash2 size={16} className="block" /> Remove Product
                     </button>
                   </div>
                 </div>
@@ -264,21 +365,29 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
               {displayedProducts.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-48 text-charcoal/40 min-w-0">
                   <PackageOpen size={48} className="mb-4 opacity-50" />
-                  <p>No products found{searchQuery ? ` matching ID "${searchQuery}"` : ''}.</p>
+                  <p>No products found{searchQuery ? ` matching "${searchQuery}"` : ''}.</p>
                 </div>
               ) : (
                 displayedProducts.map((product) => (
-                  <div 
+                  <button
+                    type="button"
                     key={product.id} 
                   onClick={() => setSelectedAdminProduct(product)}
-                  className="bg-white border border-charcoal/10 rounded-xl p-4 md:p-5 flex flex-col md:flex-row gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
+                  className="w-full text-left bg-white border border-charcoal/10 rounded-xl p-4 md:p-5 flex flex-col md:flex-row gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
                 >
                   <div className="flex gap-4 flex-grow min-w-0 w-full md:w-auto">
                     <div className="w-16 h-16 md:w-20 md:h-20 bg-cream rounded-md overflow-hidden flex-shrink-0 border border-charcoal/5">
                       <img src={product.images[0]} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                     </div>
                     <div className="flex flex-col justify-center min-w-0">
-                      <h3 className="font-medium text-charcoal text-[12px] md:text-base leading-snug line-clamp-2 pr-4">{product.name}</h3>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-medium text-charcoal text-[12px] md:text-base leading-snug line-clamp-2">{product.name}</h3>
+                        {product.archived && (
+                          <span className="bg-gray-100 text-gray-600 border border-gray-200 text-[9px] md:text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded">
+                            Archived
+                          </span>
+                        )}
+                      </div>
                       <p className="text-charcoal/50 text-[10px] md:text-xs mt-1.5 font-mono">ID: {product.productId}</p>
                     </div>
                   </div>
@@ -290,9 +399,11 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                     </div>
                     <div className="text-right min-w-0">
                       <div className="flex items-center justify-end gap-1.5 text-[10px] md:text-xs font-medium">
-                        {product.stock === 0 ? (
+                        {product.archived ? (
+                          <span className="text-gray-500">Archived · Stock {product.stock}</span>
+                        ) : Number(product.stock) <= 0 ? (
                           <span className="text-red-600">Out of Stock</span>
-                        ) : product.stock < 3 ? (
+                        ) : isLowStock(product) ? (
                           <span className="text-orange-500">Low Stock ({product.stock})</span>
                         ) : (
                           <span className="text-green-700">In Stock ({product.stock})</span>
@@ -300,7 +411,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                       </div>
                     </div>
                   </div>
-                </div>
+                </button>
               ))
             )}
           </div>
@@ -308,38 +419,87 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
         </div>
       )}
 
-      {/* --- CUSTOM DELETE CONFIRMATION MODAL --- */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-scale-in">
-            <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mb-4 text-red-600">
-              <AlertTriangle size={24} />
-            </div>
-            <h3 className="text-xl font-serif text-charcoal mb-2">
-              Delete Product
-            </h3>
-            <p className="text-[10px] md:text-sm text-charcoal/60 mb-6 leading-relaxed">
-              Are you sure you want to permanently delete <span className="font-semibold text-charcoal">"{deleteConfirm.name}"</span>? This action cannot be undone.
-            </p>
-            <div className="flex gap-3 w-full min-w-0">
-              <button 
-                onClick={() => setDeleteConfirm(null)}
-                disabled={isDeleting}
-                className="flex-1 py-2 md:py-3 text-[10px] md:text-sm font-medium text-charcoal bg-charcoal/5 hover:bg-charcoal/10 rounded-xl transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={executeDelete}
-                disabled={isDeleting}
-                className="flex-1 py-2 md:py-3 text-[10px] md:text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
-              >
-                {isDeleting ? <Loader2 size={16} className="animate-spin" /> : 'Yes, Delete'}
-              </button>
+      {/* --- ARCHIVE / DELETE CONFIRMATION MODAL --- */}
+      {deleteConfirm && (() => {
+        const hasOpenOrders = (deleteConfirm.blockingOrderIds?.length ?? 0) > 0;
+        const deleteBlocked = hasOpenOrders || Boolean(deleteConfirm.checkError);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
+            <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
+              <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mb-4 text-amber-700">
+                {deleteBlocked ? <AlertTriangle size={24} className="text-red-600" /> : <Archive size={24} />}
+              </div>
+              <h3 className="text-xl font-serif text-charcoal mb-2">
+                Remove Product
+              </h3>
+
+              {deleteConfirm.checking ? (
+                <div className="flex items-center gap-3 py-6 text-charcoal/60 text-xs md:text-sm">
+                  <Loader2 size={18} className="animate-spin text-[#C4A47C]" />
+                  <span>Checking for open orders...</span>
+                </div>
+              ) : (
+                <>
+                  {hasOpenOrders && (
+                    <p className="text-xs md:text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 mb-4 font-medium">
+                      Permanent delete blocked by open order(s): {deleteConfirm.blockingOrderIds!.map(id => `#${id}`).join(', ')}. You can still archive this product.
+                    </p>
+                  )}
+                  {!hasOpenOrders && deleteConfirm.checkError && (
+                    <p className="text-xs md:text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 mb-4 font-medium">
+                      Couldn&apos;t verify open orders, try again.
+                    </p>
+                  )}
+                  <p className="text-[11px] md:text-sm text-charcoal/70 mb-6 leading-relaxed">
+                    {deleteConfirm.archived
+                      ? <>Unarchive <span className="font-semibold text-charcoal">&quot;{deleteConfirm.name}&quot;</span> to show it on the storefront again, or permanently delete it.</>
+                      : <>Archive <span className="font-semibold text-charcoal">&quot;{deleteConfirm.name}&quot;</span> to hide it from the storefront while keeping order history intact, or permanently delete it.</>}
+                  </p>
+                  <div className="flex flex-col gap-2.5 w-full min-w-0">
+                    <div className="flex gap-3 w-full min-w-0">
+                      <button 
+                        type="button"
+                        onClick={() => setDeleteConfirm(null)}
+                        disabled={isDeleting}
+                        className="flex-1 py-2.5 md:py-3 text-xs md:text-sm font-medium text-charcoal bg-charcoal/5 hover:bg-charcoal/10 rounded-xl transition-colors disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      {deleteConfirm.archived ? (
+                        <button
+                          type="button"
+                          onClick={() => executeUnarchive(deleteConfirm.id, true)}
+                          disabled={isDeleting}
+                          className="flex-1 py-2.5 md:py-3 text-xs md:text-sm font-medium text-white bg-[#C4A47C] hover:bg-[#A98C68] rounded-xl transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
+                        >
+                          {isDeleting ? <Loader2 size={16} className="animate-spin" /> : 'Unarchive'}
+                        </button>
+                      ) : (
+                        <button 
+                          type="button"
+                          onClick={executeArchive}
+                          disabled={isDeleting}
+                          className="flex-1 py-2.5 md:py-3 text-xs md:text-sm font-medium text-white bg-[#C4A47C] hover:bg-[#A98C68] rounded-xl transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
+                        >
+                          {isDeleting ? <Loader2 size={16} className="animate-spin" /> : 'Archive'}
+                        </button>
+                      )}
+                    </div>
+                    <button 
+                      type="button"
+                      onClick={executeDelete}
+                      disabled={isDeleting || deleteBlocked}
+                      className="w-full py-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-200 rounded-xl transition-colors flex justify-center items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isDeleting ? <Loader2 size={14} className="animate-spin" /> : 'Delete permanently'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

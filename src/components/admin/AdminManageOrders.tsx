@@ -1,48 +1,113 @@
-import { useState, useEffect } from 'react';
-import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, updateDoc, serverTimestamp, arrayUnion } from 'firebase/firestore';
+import { useState, useEffect, useRef } from 'react';
+import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, getDocs, startAfter, where, updateDoc, runTransaction, serverTimestamp, arrayUnion, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
-import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search, AlertCircle } from 'lucide-react';
+import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search, AlertCircle, X } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parsePrice, formatPrice } from '../../utils/price';
+import { isPaymentNotCompleted } from '../../utils/orders';
 
-const getOrderAgeMs = (order: any): number => {
-  const now = Date.now();
-  if (order?.createdAt?.toMillis) {
-    return now - order.createdAt.toMillis();
+const formatOrderDateIST = (ts: any): string => {
+  if (!ts) return 'N/A';
+  let date: Date;
+  if (typeof ts.toDate === 'function') {
+    date = ts.toDate();
+  } else if (typeof ts.seconds === 'number') {
+    date = new Date(ts.seconds * 1000);
+  } else {
+    date = new Date(ts);
   }
-  if (typeof order?.createdAt?.toDate === 'function') {
-    return now - order.createdAt.toDate().getTime();
-  }
-  if (order?.createdAt?.seconds) {
-    return now - order.createdAt.seconds * 1000;
-  }
-  if (order?.createdAt) {
-    const t = new Date(order.createdAt).getTime();
-    if (!isNaN(t)) return now - t;
-  }
-  return 0;
+  return isNaN(date.getTime())
+    ? 'N/A'
+    : date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 };
 
-const isPaymentNotCompleted = (order: any): boolean => {
-  if (!order) return false;
-  const isUnpaid = !order.transactionId;
-  const isPendingOrFailed = ['Pending Payment', 'Payment Cancelled', 'Payment Failed'].includes(order.status);
-  if (!isUnpaid || !isPendingOrFailed) return false;
-  return getOrderAgeMs(order) > 30 * 60 * 1000;
+const fetchProductSkus = async (items: any[]): Promise<Record<string, string>> => {
+  const uniqueIds = Array.from(
+    new Set((items || []).map(item => String(item.productId ?? item.id)).filter(Boolean))
+  );
+  const skuMap: Record<string, string> = {};
+  await Promise.all(
+    uniqueIds.map(async (docId) => {
+      try {
+        const productSnap = await getDoc(doc(db, 'products', docId));
+        if (productSnap.exists() && productSnap.data().productId) {
+          skuMap[docId] = String(productSnap.data().productId);
+        }
+      } catch {
+        console.error('Failed to fetch product ID for', docId);
+      }
+    })
+  );
+  return skuMap;
+};
+
+const CONFIRMABLE_STATUSES = ['Pending Payment', 'Payment Failed', 'Payment Cancelled', 'Payment Timeout'];
+
+const formatConfirmedBy = (confirmedBy?: string): string => {
+  switch (confirmedBy) {
+    case 'client-verify': return 'Customer payment';
+    case 'webhook': return 'Razorpay webhook';
+    case 'reconcile': return 'Auto-reconcile';
+    case 'manual-admin': return 'Manual by admin';
+    default: return confirmedBy || '';
+  }
 };
 
 const AdminManageOrders = () => {
   const { currentUser } = useAuth();
   const [adminOrders, setAdminOrders] = useState<any[]>([]);
+  const [olderOrders, setOlderOrders] = useState<any[]>([]);
+  const [searchedOrders, setSearchedOrders] = useState<any[]>([]);
+  const [liveLastDoc, setLiveLastDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [olderLastDoc, setOlderLastDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreOrders, setHasMoreOrders] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [selectedAdminOrder, setSelectedAdminOrder] = useState<any>(null);
+  const [resolvedSkus, setResolvedSkus] = useState<Record<string, string>>({});
   const [fetchingProducts, setFetchingProducts] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
   const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('Paid only');
   const [searchQuery, setSearchQuery] = useState('');
+  const lastRemoteSearchRef = useRef<string>('');
+
+  const selectedOrderId = selectedAdminOrder?.id;
+  const selectedOrderItemsRef = useRef<any[]>([]);
+
+  useEffect(() => {
+    selectedOrderItemsRef.current = selectedAdminOrder?.items || [];
+  }, [selectedAdminOrder]);
+
+  useEffect(() => {
+    let active = true;
+    const items = selectedOrderItemsRef.current;
+    if (!selectedOrderId || items.length === 0) {
+      setResolvedSkus({});
+      return;
+    }
+    fetchProductSkus(items).then(skuMap => {
+      if (active) setResolvedSkus(skuMap);
+    });
+    return () => { active = false; };
+  }, [selectedOrderId]);
+  useEffect(() => {
+    setShowManualPayForm(false);
+    setManualPaymentId('');
+    setManualPayError(null);
+    setGlobalError(null);
+  }, [selectedOrderId]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setAgeTick(t => t + 1);
+    }, 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const [, setAgeTick] = useState(0);
   const [successPopup, setSuccessPopup] = useState<string | null>(null);
   const [showManualPayForm, setShowManualPayForm] = useState(false);
   const [manualPaymentId, setManualPaymentId] = useState('');
@@ -50,7 +115,53 @@ const AdminManageOrders = () => {
   const [manualPayError, setManualPayError] = useState<string | null>(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [refundNotice, setRefundNotice] = useState<{ note: string; paymentId?: string } | null>(null);
+  const [deliverConfirmOpen, setDeliverConfirmOpen] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [resolvingAttention, setResolvingAttention] = useState(false);
+  const [refundNotice, setRefundNotice] = useState<{ note?: string | null; stockNote?: string | null; skippedProductIds?: string[]; paymentId?: string } | null>(null);
+
+  const executeStatusTransition = async (targetStatus: string) => {
+    if (!selectedAdminOrder || updatingStatus) return;
+    const orderId = selectedAdminOrder.id;
+    const expectedStatus = selectedAdminOrder.status;
+    setUpdatingStatus(true);
+    setGlobalError(null);
+    try {
+      const orderRef = doc(db, 'orders', orderId);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(orderRef);
+        if (!snap.exists()) {
+          throw new Error('Order not found');
+        }
+        if (snap.data().status !== expectedStatus) {
+          throw new Error('Order was changed by someone else, refresh');
+        }
+        tx.update(orderRef, {
+          status: targetStatus,
+          updatedAt: serverTimestamp(),
+          statusHistory: arrayUnion({
+            status: targetStatus,
+            at: new Date().toISOString(),
+            by: currentUser?.email || 'admin'
+          })
+        });
+      });
+      setSelectedAdminOrder((prev: any) => (prev && prev.id === orderId ? { ...prev, status: targetStatus } : prev));
+      setOlderOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status: targetStatus } : o)));
+      setSearchedOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status: targetStatus } : o)));
+      setDeliverConfirmOpen(false);
+      setSuccessPopup(`Status updated to "${targetStatus}"`);
+    } catch (err: any) {
+      setDeliverConfirmOpen(false);
+      setGlobalError(
+        err?.message === 'Order was changed by someone else, refresh'
+          ? err.message
+          : 'Failed to update status'
+      );
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
   useEffect(() => {
     setFetchingProducts(true);
     setGlobalError(null);
@@ -58,6 +169,8 @@ const AdminManageOrders = () => {
     const unsubscribe = onSnapshot(q, (snap) => {
       const loaded = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       setAdminOrders(loaded);
+      setLiveLastDoc(snap.docs[snap.docs.length - 1] || null);
+      setHasMoreOrders(prev => (olderLastDoc ? prev : snap.docs.length === 200));
       setFetchingProducts(false);
       setSelectedAdminOrder((prev: any) => {
         if (!prev) return null;
@@ -71,7 +184,75 @@ const AdminManageOrders = () => {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [olderLastDoc]);
+
+  const loadOlderOrders = async () => {
+    const cursor = olderLastDoc || liveLastDoc;
+    if (!cursor || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const olderQ = query(
+        collection(db, 'orders'),
+        orderBy('createdAt', 'desc'),
+        startAfter(cursor),
+        limit(200)
+      );
+      const snap = await getDocs(olderQ);
+      const loaded = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      setOlderOrders(prev => {
+        const seen = new Set(prev.map(o => o.id));
+        const next = [...prev];
+        for (const ord of loaded) {
+          if (!seen.has(ord.id)) {
+            seen.add(ord.id);
+            next.push(ord);
+          }
+        }
+        return next;
+      });
+      if (snap.docs.length > 0) {
+        setOlderLastDoc(snap.docs[snap.docs.length - 1]);
+      }
+      setHasMoreOrders(snap.docs.length === 200);
+    } catch (err) {
+      console.error('Error loading older orders:', err);
+      setGlobalError('Failed to load older orders.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      lastRemoteSearchRef.current = '';
+      setSearchedOrders([]);
+      return;
+    }
+    const qLower = trimmed.toLowerCase();
+    const matchesOrderList = (ord: any) =>
+      (ord.orderId || '').toLowerCase().includes(qLower) ||
+      (ord.customerInfo?.name || '').toLowerCase().includes(qLower) ||
+      (ord.customerInfo?.phone || '').toLowerCase().includes(qLower);
+
+    const anyLoadedMatch =
+      adminOrders.some(matchesOrderList) || olderOrders.some(matchesOrderList);
+    if (anyLoadedMatch || lastRemoteSearchRef.current === trimmed) {
+      return;
+    }
+
+    lastRemoteSearchRef.current = trimmed;
+    let active = true;
+    getDocs(query(collection(db, 'orders'), where('orderId', '==', trimmed)))
+      .then(snap => {
+        if (!active) return;
+        setSearchedOrders(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      })
+      .catch(err => {
+        console.error('Order ID fallback lookup failed:', err);
+      });
+    return () => { active = false; };
+  }, [searchQuery, adminOrders, olderOrders]);
 
   const handleDownloadInvoice = async (order: any) => {
     try {
@@ -198,7 +379,7 @@ const AdminManageOrders = () => {
       docPdf.setFont('helvetica', 'normal');
       docPdf.text(order.orderId || '', 45, currentY);
       
-      const invoiceDateStr = order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : 'N/A';
+      const invoiceDateStr = formatOrderDateIST(order.paidAt || order.createdAt);
       docPdf.setFont('helvetica', 'bold');
       docPdf.text(`Invoice Date:  ${invoiceDateStr}`, pageWidth - 14, currentY, { align: 'right' });
 
@@ -206,23 +387,16 @@ const AdminManageOrders = () => {
       docPdf.setFont('helvetica', 'bold');
       docPdf.text(`Order Date:`, 14, currentY);
       docPdf.setFont('helvetica', 'normal');
-      docPdf.text(order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : 'N/A', 45, currentY);
+      docPdf.text(formatOrderDateIST(order.createdAt), 45, currentY);
       
       currentY += 10;
 
       // Fetch the actual custom Product IDs from the products collection
-      const enrichedItems = await Promise.all((order.items || []).map(async (item: any) => {
-        let realSku = item.productId || item.id;
-        try {
-          const productSnap = await getDoc(doc(db, 'products', String(item.productId ?? item.id)));
-          if (productSnap.exists() && productSnap.data().productId) {
-            realSku = productSnap.data().productId;
-          }
-        } catch {
-          console.error('Failed to fetch product ID for', item.id);
-        }
-        return { ...item, realSku };
-      }));
+      const skuMap = await fetchProductSkus(order.items || []);
+      const enrichedItems = (order.items || []).map((item: any) => {
+        const docId = String(item.productId ?? item.id);
+        return { ...item, realSku: skuMap[docId] || item.productId || item.id };
+      });
 
       // Table for Items
       const tableData = enrichedItems.map((item: any, index: number) => {
@@ -260,51 +434,64 @@ const AdminManageOrders = () => {
 
       // @ts-ignore
       const finalY = docPdf.lastAutoTable.finalY || currentY + 20;
+      const pageHeight = docPdf.internal.pageSize.getHeight();
+      let footerY = finalY;
+      if (finalY + 40 > pageHeight) {
+        docPdf.addPage();
+        footerY = 20;
+      }
 
       // Total
       docPdf.setFontSize(10);
       docPdf.setFont('helvetica', 'bold');
       // @ts-ignore
-      docPdf.text('TOTAL:', 14, finalY + 6);
+      docPdf.text('TOTAL:', 14, footerY + 6);
       
       const totalNum = parsePrice(order.totalAmount);
-      docPdf.text(`Rs. ${totalNum.toLocaleString('en-IN')}`, pageWidth - 14, finalY + 6, { align: 'right' });
+      docPdf.text(`Rs. ${totalNum.toLocaleString('en-IN')}`, pageWidth - 14, footerY + 6, { align: 'right' });
       
-      docPdf.line(14, finalY + 8, pageWidth - 14, finalY + 8);
+      docPdf.line(14, footerY + 8, pageWidth - 14, footerY + 8);
 
       // Left Footer (Notes & Policy)
       docPdf.setFontSize(9);
       docPdf.setFont('helvetica', 'bold');
-      docPdf.text('Thank you for shopping with us!', 14, finalY + 16);
+      docPdf.text('Thank you for shopping with us!', 14, footerY + 16);
       docPdf.setFontSize(8);
       docPdf.setFont('helvetica', 'normal');
       docPdf.setTextColor(100, 100, 100);
-      docPdf.text('Note: We do not offer returns. In case of damaged products,', 14, finalY + 22);
-      docPdf.text('please contact us via WhatsApp within 24 hours of delivery.', 14, finalY + 26);
+      docPdf.text('Note: We do not offer returns. In case of damaged products,', 14, footerY + 22);
+      docPdf.text('please contact us via WhatsApp within 24 hours of delivery.', 14, footerY + 26);
       docPdf.setTextColor(0, 0, 0);
       
       docPdf.setFont('helvetica', 'bold');
-      docPdf.text('Website: alangaramimitationjewellery.vercel.app', 14, finalY + 32);
+      docPdf.text('Website: alangaramimitationjewellery.vercel.app', 14, footerY + 32);
 
       // Signatory (Right)
       docPdf.setFontSize(10);
       docPdf.setFont('helvetica', 'bold');
-      docPdf.text(`For ${businessName}:`, pageWidth - 14, finalY + 20, { align: 'right' });
+      docPdf.text(`For ${businessName}:`, pageWidth - 14, footerY + 20, { align: 'right' });
       docPdf.setFont('helvetica', 'normal');
-      docPdf.text(signatoryName, pageWidth - 14, finalY + 26, { align: 'right' });
+      docPdf.text(signatoryName, pageWidth - 14, footerY + 26, { align: 'right' });
 
       // Save
       docPdf.save(`Invoice_${order.orderId || 'Download'}.pdf`);
 
       // Mark as downloaded in Firestore
       if (!order.invoiceDownloaded) {
-        await updateDoc(doc(db, 'orders', order.id), { invoiceDownloaded: true });
-        setAdminOrders(prev => prev.map(o => o.id === order.id ? { ...o, invoiceDownloaded: true } : o));
-        setSelectedAdminOrder({ ...order, invoiceDownloaded: true });
+        try {
+          await updateDoc(doc(db, 'orders', order.id), { invoiceDownloaded: true });
+          setAdminOrders(prev => prev.map(o => o.id === order.id ? { ...o, invoiceDownloaded: true } : o));
+          setOlderOrders(prev => prev.map(o => o.id === order.id ? { ...o, invoiceDownloaded: true } : o));
+          setSearchedOrders(prev => prev.map(o => o.id === order.id ? { ...o, invoiceDownloaded: true } : o));
+          setSelectedAdminOrder((prev: any) => (prev && prev.id === order.id ? { ...prev, invoiceDownloaded: true } : prev));
+        } catch (flagErr) {
+          console.error('Invoice downloaded, but failed to update invoiceDownloaded flag:', flagErr);
+          setGlobalError('Invoice downloaded, but failed to update download status.');
+        }
       }
 
-    } catch {
-      console.error("Error generating invoice");
+    } catch (err) {
+      console.error("Error generating invoice:", err);
       alert("Failed to generate PDF. Check console.");
     }
   };
@@ -339,7 +526,7 @@ const AdminManageOrders = () => {
         throw new Error(data.error || 'Failed to mark order as paid');
       }
 
-      setSuccessPopup("Order marked as paid manually!");
+      setSuccessPopup(data.alreadyPaid ? "This order was already paid" : "Order marked as paid manually!");
       setShowManualPayForm(false);
       setManualPaymentId('');
     } catch (err: any) {
@@ -402,9 +589,11 @@ const AdminManageOrders = () => {
         throw new Error(data.error || 'Failed to cancel order');
       }
 
-      if (data.refundNote) {
+      if (data.refundNote || data.stockNote || (Array.isArray(data.skippedProductIds) && data.skippedProductIds.length > 0)) {
         setRefundNotice({
-          note: data.refundNote,
+          note: data.refundNote || null,
+          stockNote: data.stockNote || null,
+          skippedProductIds: Array.isArray(data.skippedProductIds) ? data.skippedProductIds : [],
           paymentId: data.transactionId
         });
       } else {
@@ -419,9 +608,33 @@ const AdminManageOrders = () => {
     }
   };
 
+  const handleMarkAttentionResolved = async () => {
+    if (!selectedAdminOrder || resolvingAttention) return;
+    const orderId = selectedAdminOrder.id;
+    setResolvingAttention(true);
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        attentionResolvedAt: serverTimestamp()
+      });
+      const resolvedStamp = new Date();
+      setAdminOrders(prev => prev.map(o => (o.id === orderId ? { ...o, attentionResolvedAt: resolvedStamp } : o)));
+      setOlderOrders(prev => prev.map(o => (o.id === orderId ? { ...o, attentionResolvedAt: resolvedStamp } : o)));
+      setSearchedOrders(prev => prev.map(o => (o.id === orderId ? { ...o, attentionResolvedAt: resolvedStamp } : o)));
+      setSelectedAdminOrder((prev: any) => (prev && prev.id === orderId ? { ...prev, attentionResolvedAt: resolvedStamp } : prev));
+      setSuccessPopup('Order marked as resolved.');
+    } catch (err) {
+      console.error('Failed to mark order resolved:', err);
+      setGlobalError('Failed to mark order as resolved.');
+    } finally {
+      setResolvingAttention(false);
+    }
+  };
+
   const needsAttention = (order: any): boolean => {
+    if (order?.attentionResolvedAt) return false;
     return Boolean(
       order.paymentMismatch ||
+      (Array.isArray(order.paymentMismatches) && order.paymentMismatches.length > 0) ||
       order.verificationError ||
       (Array.isArray(order.extraPayments) && order.extraPayments.length > 0) ||
       order.stockIssue
@@ -465,7 +678,7 @@ const AdminManageOrders = () => {
         )}
         {order.confirmedBy && (
           <span className="bg-gray-100 text-gray-700 border border-gray-200 px-2 py-0.5 rounded text-[10px]">
-            {order.confirmedBy}
+            {formatConfirmedBy(order.confirmedBy)}
           </span>
         )}
         <span className={`px-2 py-0.5 rounded text-[10px] md:text-xs font-semibold border ${colorClass}`}>
@@ -475,7 +688,19 @@ const AdminManageOrders = () => {
     );
   };
 
-  const displayedOrders = adminOrders.filter(order => {
+  const allCombinedOrders = (() => {
+    const seen = new Set<string>();
+    const combined: any[] = [];
+    for (const o of [...adminOrders, ...olderOrders, ...searchedOrders]) {
+      if (!seen.has(o.id)) {
+        seen.add(o.id);
+        combined.push(o);
+      }
+    }
+    return combined;
+  })();
+
+  const displayedOrders = allCombinedOrders.filter(order => {
     let matchesStatus = true;
     if (statusFilter === 'Paid only') {
       matchesStatus = Boolean(order.transactionId);
@@ -486,7 +711,11 @@ const AdminManageOrders = () => {
     } else if (statusFilter !== 'All Orders') {
       matchesStatus = order.status === statusFilter;
     }
-    const matchesSearch = !searchQuery || (order.orderId || '').toLowerCase().includes(searchQuery.toLowerCase());
+    const qLower = searchQuery.trim().toLowerCase();
+    const matchesSearch = !qLower ||
+      (order.orderId || '').toLowerCase().includes(qLower) ||
+      (order.customerInfo?.name || '').toLowerCase().includes(qLower) ||
+      (order.customerInfo?.phone || '').toLowerCase().includes(qLower);
     return matchesStatus && matchesSearch;
   });
 
@@ -507,7 +736,9 @@ const AdminManageOrders = () => {
                 }
               }}
             >
-              <div 
+              <button 
+                type="button"
+                aria-expanded={isFilterDropdownOpen}
                 onClick={() => setIsFilterDropdownOpen(!isFilterDropdownOpen)}
                 className={`text-[10px] md:text-sm bg-white border ${isFilterDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded px-3 py-1.5 md:py-2 outline-none cursor-pointer flex justify-between items-center transition-colors w-full`}
               >
@@ -515,7 +746,7 @@ const AdminManageOrders = () => {
                   {statusFilter}
                 </span>
                 <ChevronDown size={14} className={`text-charcoal/40 transition-transform ${isFilterDropdownOpen ? 'rotate-180' : ''}`} />
-              </div>
+              </button>
               
               {isFilterDropdownOpen && (
                 <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
@@ -534,16 +765,17 @@ const AdminManageOrders = () => {
                     "Delivered Successfully",
                     "Cancelled"
                   ].map(status => (
-                    <div 
+                    <button 
+                      type="button"
                       key={status} 
                       onClick={() => {
                         setStatusFilter(status);
                         setIsFilterDropdownOpen(false);
                       }}
-                      className={`px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${statusFilter === status ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
+                      className={`w-full text-left px-3 md:px-4 py-2 text-[10px] md:text-sm cursor-pointer transition-colors ${statusFilter === status ? 'bg-cream font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream/50'}`}
                     >
                       {status}
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -560,7 +792,7 @@ const AdminManageOrders = () => {
           </div>
           <input
             type="text"
-            placeholder="Search by Order ID..."
+            placeholder="Search by Order ID, name, or phone..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-white border border-charcoal/10 rounded-xl pl-10 md:pl-12 pr-4 py-2.5 md:py-3 text-[10px] md:text-sm text-charcoal outline-none focus:border-[#C4A47C] transition-colors shadow-sm"
@@ -569,8 +801,16 @@ const AdminManageOrders = () => {
       )}
 
       {globalError && (
-        <div className="mb-8 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-3 text-red-700 shadow-sm min-w-0">
+        <div className="mb-8 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center justify-between gap-3 text-red-700 shadow-sm min-w-0">
           <p className="font-medium text-[10px] md:text-sm">{globalError}</p>
+          <button
+            type="button"
+            onClick={() => setGlobalError(null)}
+            aria-label="Dismiss error"
+            className="text-red-500 hover:text-red-700 p-1 rounded transition-colors flex-shrink-0"
+          >
+            <X size={16} />
+          </button>
         </div>
       )}
 
@@ -584,7 +824,7 @@ const AdminManageOrders = () => {
             </button>
             
             <div className="flex items-center gap-2">
-              {!selectedAdminOrder.transactionId && !showManualPayForm && (
+              {!selectedAdminOrder.transactionId && CONFIRMABLE_STATUSES.includes(selectedAdminOrder.status) && !showManualPayForm && (
                 <button 
                   onClick={() => {
                     setShowManualPayForm(true);
@@ -657,22 +897,41 @@ const AdminManageOrders = () => {
 
           {needsAttention(selectedAdminOrder) && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-4 md:p-5 text-red-900 space-y-3">
-              <div className="flex items-center gap-2 font-bold text-red-800 text-sm md:text-base">
-                <AlertCircle size={20} className="text-red-600 flex-shrink-0" />
-                <span>Action Required: Order Needs Attention</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-red-800 text-sm md:text-base">
+                  <AlertCircle size={20} className="text-red-600 flex-shrink-0" />
+                  <span>Action Required: Order Needs Attention</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={resolvingAttention}
+                  onClick={handleMarkAttentionResolved}
+                  className="bg-white hover:bg-red-100 text-red-800 border border-red-300 px-3 py-1 rounded text-xs font-semibold transition-colors disabled:opacity-50"
+                >
+                  {resolvingAttention ? 'Resolving...' : 'Mark resolved'}
+                </button>
               </div>
 
-              {selectedAdminOrder.paymentMismatch && (
-                <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-1">
-                  <p className="font-semibold text-red-800">Payment Amount Mismatch:</p>
-                  <p>
-                    Paid: <span className="font-bold">₹{((selectedAdminOrder.paymentMismatch.paidPaise || 0) / 100).toLocaleString('en-IN')}</span> (Expected: <span className="font-bold">₹{((selectedAdminOrder.paymentMismatch.expectedPaise || 0) / 100).toLocaleString('en-IN')}</span>)
-                  </p>
-                  {selectedAdminOrder.paymentMismatch.paymentId && (
-                    <p className="text-xs text-charcoal/70">Payment ID: <span className="font-mono">{selectedAdminOrder.paymentMismatch.paymentId}</span></p>
-                  )}
-                </div>
-              )}
+              {(selectedAdminOrder.paymentMismatch || (Array.isArray(selectedAdminOrder.paymentMismatches) && selectedAdminOrder.paymentMismatches.length > 0)) && (() => {
+                const mismatches = Array.isArray(selectedAdminOrder.paymentMismatches) && selectedAdminOrder.paymentMismatches.length > 0
+                  ? selectedAdminOrder.paymentMismatches
+                  : [selectedAdminOrder.paymentMismatch];
+                return (
+                  <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-2">
+                    <p className="font-semibold text-red-800">Payment Amount Mismatch:</p>
+                    {mismatches.map((m: any, idx: number) => (
+                      <div key={idx} className="space-y-0.5 border-t first:border-t-0 border-red-100 pt-1 first:pt-0">
+                        <p>
+                          Paid: <span className="font-bold">₹{((m.paidPaise || 0) / 100).toLocaleString('en-IN')}</span> (Expected: <span className="font-bold">₹{((m.expectedPaise || 0) / 100).toLocaleString('en-IN')}</span>)
+                        </p>
+                        {m.paymentId && (
+                          <p className="text-xs text-charcoal/70">Payment ID: <span className="font-mono">{m.paymentId}</span></p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
 
               {selectedAdminOrder.verificationError && (
                 <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-1">
@@ -685,14 +944,27 @@ const AdminManageOrders = () => {
                 <div className="text-xs md:text-sm bg-white/80 p-3 rounded border border-red-200 space-y-2">
                   <p className="font-semibold text-red-800">Extra Duplicate Payments Received:</p>
                   <div className="space-y-1">
-                    {selectedAdminOrder.extraPayments.map((pId: string, idx: number) => (
-                      <div key={idx} className="flex items-center justify-between bg-red-50 px-3 py-1.5 rounded border border-red-200 text-xs">
-                        <span className="font-mono font-medium">{pId}</span>
-                        <span className="bg-red-600 text-white px-2 py-0.5 rounded text-[10px] font-bold">
-                          Refund in Razorpay
-                        </span>
-                      </div>
-                    ))}
+                    {selectedAdminOrder.extraPayments.map((p: any, idx: number) => {
+                      const paymentId = typeof p === 'string' ? p : (p?.paymentId || 'Unknown');
+                      const amount = typeof p === 'object' && p?.amount != null ? Number(p.amount) : null;
+                      const dateStr = typeof p === 'object' && p?.at ? formatOrderDateIST(p.at) : null;
+                      return (
+                        <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-red-50 px-3 py-1.5 rounded border border-red-200 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="font-mono font-medium">{paymentId}</span>
+                            {amount != null && (
+                              <span className="font-semibold text-red-900">₹{amount.toLocaleString('en-IN')}</span>
+                            )}
+                            {dateStr && dateStr !== 'N/A' && (
+                              <span className="text-red-700/80 text-[11px]">{dateStr}</span>
+                            )}
+                          </div>
+                          <span className="bg-red-600 text-white px-2 py-0.5 rounded text-[10px] font-bold">
+                            Refund in Razorpay
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -727,7 +999,7 @@ const AdminManageOrders = () => {
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] uppercase tracking-widest text-charcoal/50">Date</p>
-                <p className="text-[10px] md:text-sm font-medium text-charcoal">{selectedAdminOrder.createdAt?.toDate ? selectedAdminOrder.createdAt.toDate().toLocaleDateString() : 'N/A'}</p>
+                <p className="text-[10px] md:text-sm font-medium text-charcoal">{formatOrderDateIST(selectedAdminOrder.createdAt)}</p>
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] uppercase tracking-widest text-charcoal/50">Amount</p>
@@ -744,18 +1016,18 @@ const AdminManageOrders = () => {
                     {selectedAdminOrder.transactionId || 'Unpaid'}
                   </p>
                   {!selectedAdminOrder.transactionId && (
-                    <span className="bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded text-[9px] font-bold">
+                    <span className="bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded text-[9px] font-bold">
                       UNPAID
                     </span>
                   )}
                   {selectedAdminOrder.manuallyVerified && (
-                    <span className="bg-purple-100 text-purple-800 border border-purple-200 px-1.5 py-0.2 rounded text-[9px] font-semibold">
+                    <span className="bg-purple-100 text-purple-800 border border-purple-200 px-1.5 py-0.5 rounded text-[9px] font-semibold">
                       Manually verified
                     </span>
                   )}
                   {selectedAdminOrder.confirmedBy && (
-                    <span className="bg-gray-100 text-gray-700 border border-gray-200 px-1.5 py-0.2 rounded text-[9px]">
-                      {selectedAdminOrder.confirmedBy}
+                    <span className="bg-gray-100 text-gray-700 border border-gray-200 px-1.5 py-0.5 rounded text-[9px]">
+                      {formatConfirmedBy(selectedAdminOrder.confirmedBy)}
                     </span>
                   )}
                 </div>
@@ -785,11 +1057,14 @@ const AdminManageOrders = () => {
 
                     return (
                       <>
-                        <div 
+                        <button
+                          type="button"
+                          aria-expanded={isStatusDropdownOpen}
+                          disabled={isTerminal}
                           onClick={() => {
                             if (!isTerminal) setIsStatusDropdownOpen(!isStatusDropdownOpen);
                           }}
-                          className={`text-[10px] md:text-sm bg-white border ${isStatusDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} ${isTerminal ? 'opacity-80 cursor-default' : 'cursor-pointer'} rounded px-3 py-1.5 md:py-2.5 outline-none flex justify-between items-center transition-colors w-full`}
+                          className={`text-[10px] md:text-sm bg-white border ${isStatusDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} ${isTerminal ? 'opacity-80 cursor-default' : 'cursor-pointer'} rounded px-3 py-1.5 md:py-2.5 outline-none flex justify-between items-center transition-colors w-full text-left`}
                         >
                           <span className="text-charcoal font-medium">
                             {selectedAdminOrder.status}
@@ -797,12 +1072,13 @@ const AdminManageOrders = () => {
                           {!isTerminal && (
                             <ChevronDown size={14} className={`text-charcoal/40 transition-transform ${isStatusDropdownOpen ? 'rotate-180' : ''}`} />
                           )}
-                        </div>
+                        </button>
                         
                         {isStatusDropdownOpen && !isTerminal && (
                           <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-charcoal/10 rounded-md shadow-lg overflow-hidden z-[100] animate-fade-in origin-top">
                             {allowedStatuses.map(status => (
-                              <div 
+                              <button
+                                type="button"
                                 key={status} 
                                 onClick={async () => {
                                   setIsStatusDropdownOpen(false);
@@ -810,28 +1086,18 @@ const AdminManageOrders = () => {
                                     setCancelModalOpen(true);
                                     return;
                                   }
-                                  try {
-                                    const updateData: any = { 
-                                      status,
-                                      updatedAt: serverTimestamp(),
-                                      statusHistory: arrayUnion({
-                                        status,
-                                        at: new Date().toISOString(),
-                                        by: currentUser?.email || 'admin'
-                                      })
-                                    };
-                                    await updateDoc(doc(db, 'orders', selectedAdminOrder.id), updateData);
-                                    setSuccessPopup(`Status updated to "${status}"`);
-                                  } catch {
-                                    setGlobalError('Failed to update status');
+                                  if (status === 'Delivered Successfully') {
+                                    setDeliverConfirmOpen(true);
+                                    return;
                                   }
+                                  await executeStatusTransition(status);
                                 }}
-                                className={`px-3 md:px-4 py-2 text-[10px] md:text-sm transition-colors text-charcoal/80 hover:bg-cream/50 cursor-pointer ${
+                                className={`block w-full text-left px-3 md:px-4 py-2 text-[10px] md:text-sm transition-colors text-charcoal/80 hover:bg-cream/50 cursor-pointer ${
                                   status === 'Cancelled' ? 'text-red-600 hover:bg-red-50 font-medium' : ''
                                 }`}
                               >
                                 {status === 'Cancelled' ? 'Cancel Order' : `Advance to: ${status}`}
-                              </div>
+                              </button>
                             ))}
                           </div>
                         )}
@@ -869,7 +1135,9 @@ const AdminManageOrders = () => {
                         {item.size && (
                           <p className="text-[10px] md:text-xs text-[#C4A47C] font-semibold">Size: {item.size}</p>
                         )}
-                        <p className="text-[10px] md:text-xs text-charcoal/60 truncate">ID: {item.id}</p>
+                        <p className="text-[10px] md:text-xs text-charcoal/60 truncate">
+                          ID: {resolvedSkus[String(item.productId ?? item.id)] || item.productId || item.id}
+                        </p>
                         <p className="text-[10px] md:text-xs text-charcoal/80 mt-1">Qty: {item.quantity} × {item.price}</p>
                       </div>
                     </div>
@@ -884,6 +1152,7 @@ const AdminManageOrders = () => {
                 <p className="font-medium text-[#C4A47C] mb-3 text-sm md:text-base">Order Tracking</p>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <input 
+                    key={selectedAdminOrder.id}
                     type="text" 
                     id="trackingInput"
                     placeholder="Enter Courier Tracking ID or Link" 
@@ -894,10 +1163,11 @@ const AdminManageOrders = () => {
                     onClick={async () => {
                       const val = (document.getElementById('trackingInput') as HTMLInputElement).value;
                       try {
-                        const { doc, updateDoc } = await import('firebase/firestore');
                         await updateDoc(doc(db, 'orders', selectedAdminOrder.id), { trackingId: val });
                         const updatedOrder = { ...selectedAdminOrder, trackingId: val };
                         setAdminOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
+                        setOlderOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
+                        setSearchedOrders(prev => prev.map(o => o.id === selectedAdminOrder.id ? updatedOrder : o));
                         setSelectedAdminOrder(updatedOrder);
                         setSuccessPopup('Tracking ID saved successfully!');
                       } catch {
@@ -923,10 +1193,11 @@ const AdminManageOrders = () => {
             </div>
           ) : (
             displayedOrders.map((order: any) => (
-              <div 
+              <button
+                type="button"
                 key={order.id} 
                 onClick={() => setSelectedAdminOrder(order)}
-                className="bg-white border border-charcoal/10 rounded-xl p-4 md:p-5 flex flex-col md:flex-row gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
+                className="w-full text-left bg-white border border-charcoal/10 rounded-xl p-4 md:p-5 flex flex-col md:flex-row gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
               >
                 <div className="flex gap-4 flex-grow items-center min-w-0 w-full md:w-auto">
                   <div className="w-10 h-10 md:w-14 md:h-14 bg-[#FAF8F5] rounded-full flex items-center justify-center border border-charcoal/5 flex-shrink-0">
@@ -944,16 +1215,60 @@ const AdminManageOrders = () => {
                       {getAdminStatusBadge(order)}
                     </div>
                     <p className="text-[10px] text-charcoal/50 mt-1 block">
-                      {order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : 'N/A'}
+                      {formatOrderDateIST(order.createdAt)}
                     </p>
                   </div>
                 </div>
-              </div>
+              </button>
             ))
+          )}
+          {hasMoreOrders && !searchQuery.trim() && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={loadOlderOrders}
+                disabled={loadingOlder}
+                className="px-6 py-2.5 bg-white border border-charcoal/20 hover:border-[#C4A47C] text-charcoal rounded-lg text-xs md:text-sm font-medium transition-colors flex items-center gap-2 disabled:opacity-50 shadow-sm"
+              >
+                {loadingOlder && <Loader2 size={14} className="animate-spin text-[#C4A47C]" />}
+                {loadingOlder ? 'Loading...' : 'Load older orders'}
+              </button>
+            </div>
           )}
         </div>
       )}
     
+      {/* DELIVERED CONFIRMATION MODAL */}
+      {deliverConfirmOpen && selectedAdminOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
+            <h3 className="font-serif text-xl text-charcoal mb-2">Mark Order #{selectedAdminOrder.orderId} as Delivered?</h3>
+            <p className="text-xs md:text-sm text-charcoal/70 mb-6">
+              This can&apos;t be undone. Please confirm that this order has been delivered to the customer.
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => setDeliverConfirmOpen(false)}
+                className="px-4 py-2 rounded text-xs md:text-sm border border-charcoal/20 hover:bg-charcoal/5 transition-colors font-medium text-charcoal"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => executeStatusTransition('Delivered Successfully')}
+                className="bg-[#C4A47C] hover:bg-[#A98C68] disabled:opacity-50 text-white px-5 py-2 rounded text-xs md:text-sm font-medium transition-colors flex items-center gap-2 shadow-sm"
+              >
+                {updatingStatus && <Loader2 size={14} className="animate-spin" />}
+                Confirm Delivered
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* CANCEL CONFIRMATION MODAL */}
       {cancelModalOpen && selectedAdminOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
@@ -966,7 +1281,12 @@ const AdminManageOrders = () => {
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs md:text-sm text-amber-900 mb-4 space-y-1">
                 <p className="font-semibold">⚠️ Important Notice for Paid Order:</p>
                 <p>Payment ID: <span className="font-mono font-bold">{selectedAdminOrder.transactionId}</span></p>
-                <p>Stock will be restored. A manual refund in the Razorpay dashboard must be completed manually.</p>
+                <p>
+                  {selectedAdminOrder.stockIssue
+                    ? 'Oversold order: stock will NOT be auto-restored — check stock manually.'
+                    : 'Stock will be restored.'}{' '}
+                  A manual refund in the Razorpay dashboard must be completed manually.
+                </p>
               </div>
             )}
             <div className="flex justify-end gap-3">
@@ -1001,7 +1321,17 @@ const AdminManageOrders = () => {
             </div>
             <h3 className="font-serif text-xl text-charcoal mb-2 text-center">Order Cancelled</h3>
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-xs md:text-sm text-amber-900 mb-5 space-y-2">
-              <p className="font-semibold">{refundNotice.note}</p>
+              {refundNotice.note && <p className="font-semibold">{refundNotice.note}</p>}
+              {refundNotice.stockNote && (
+                <p className="font-semibold text-red-800 bg-red-50 border border-red-200 rounded p-2">
+                  ⚠️ {refundNotice.stockNote}
+                </p>
+              )}
+              {refundNotice.skippedProductIds && refundNotice.skippedProductIds.length > 0 && (
+                <p className="font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded p-2">
+                  ⚠️ Stock not restored for deleted product(s): {refundNotice.skippedProductIds.join(', ')}
+                </p>
+              )}
               {refundNotice.paymentId && (
                 <p className="font-mono text-xs bg-white/80 p-2 rounded border border-amber-200 select-all">
                   Payment ID: {refundNotice.paymentId}

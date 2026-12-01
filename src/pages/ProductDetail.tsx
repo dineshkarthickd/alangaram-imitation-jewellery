@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ShoppingBag, ArrowLeft, Loader2, Star, Heart } from 'lucide-react';
 import { useCart } from '../context/CartContext';
@@ -37,51 +37,66 @@ const ProductDetail = () => {
   const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<string>('');
 
   useEffect(() => {
-    const fetchProductData = async () => {
-      setLoading(true);
-      try {
-        const docRef = doc(db, 'products', id!);
-        const docSnap = await getDoc(docRef);
-        
-        if (docSnap.exists()) {
-          const data = { id: docSnap.id, ...docSnap.data() } as any;
-          setProduct(data);
-          setSelectedImage(data.images[0]);
-          if (data.sizes && data.sizes.length > 0) {
-            setSelectedSize(data.sizes[0]);
-          } else {
-            setSelectedSize('');
-          }
+    if (product?.name) {
+      document.title = `${product.name} | Alangaram Imitation Jewellery`;
+    }
+  }, [product?.name]);
 
-          // Fetch related products
-          const qRel = query(collection(db, 'products'), where('category', '==', data.category), limit(5));
-          const relSnap = await getDocs(qRel);
-          setRelatedProducts(relSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.id !== data.id).slice(0, 4));
-            
-          // Fetch reviews (excluding hidden reviews)
-          const revSnap = await getDocs(collection(db, 'products', id!, 'reviews'));
-          const sortedReviews = revSnap.docs
-            .map(d => ({ id: d.id, ...d.data() }))
-            .filter((r: any) => !r.isHidden)
-            .sort((a: any, b: any) => parseReviewTime(b.createdAt) - parseReviewTime(a.createdAt));
-          setReviews(sortedReviews);
+  const fetchProductData = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const docRef = doc(db, 'products', id);
+      const docSnap = await getDoc(docRef);
+      
+      if (docSnap.exists() && !docSnap.data()?.archived) {
+        const data = { id: docSnap.id, ...docSnap.data() } as any;
+        setProduct(data);
+        setSelectedImage(data.images[0]);
+        if (data.sizes && data.sizes.length > 0) {
+          setSelectedSize(data.sizes[0]);
         } else {
-          setProduct(null);
+          setSelectedSize('');
         }
-      } catch (error) {
-        console.error("Error fetching product:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
 
-    window.scrollTo(0, 0);
-    if (id) fetchProductData();
+        // Fetch related products
+        const qRel = query(collection(db, 'products'), where('category', '==', data.category), limit(8));
+        const relSnap = await getDocs(qRel);
+        setRelatedProducts(
+          relSnap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter((p: any) => p.id !== data.id && !p.archived)
+            .slice(0, 4)
+        );
+          
+        // Fetch reviews (excluding hidden reviews)
+        const revSnap = await getDocs(collection(db, 'products', id, 'reviews'));
+        const sortedReviews = revSnap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .filter((r: any) => !r.isHidden)
+          .sort((a: any, b: any) => parseReviewTime(b.createdAt) - parseReviewTime(a.createdAt));
+        setReviews(sortedReviews);
+      } else {
+        setProduct(null);
+      }
+    } catch (error) {
+      console.error("Error fetching product:", error);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    fetchProductData();
+  }, [fetchProductData]);
 
   const refreshReviews = async () => {
     try {
@@ -101,6 +116,21 @@ const ProductDetail = () => {
       <div className="min-h-screen flex flex-col items-center justify-center text-charcoal">
         <Loader2 className="w-10 h-10 animate-spin text-[#C4A47C] mb-4" />
         <h2 className="font-serif text-xl uppercase tracking-widest text-charcoal/50">Loading Masterpiece</h2>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-[80vh] flex flex-col items-center justify-center text-charcoal gap-4">
+        <h2 className="font-serif text-2xl">Couldn&apos;t load this product</h2>
+        <button
+          type="button"
+          onClick={fetchProductData}
+          className="btn-luxury btn-luxury-dark px-6 py-2.5 text-xs"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -139,12 +169,12 @@ const ProductDetail = () => {
                     className="w-full h-full object-contain mix-blend-multiply"
                   />
                   {!hasStock && (
-                    <div className="absolute top-3 left-3 bg-red-900/90 text-white text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
+                    <div className="absolute top-3 left-3 bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
                       OUT OF STOCK
                     </div>
                   )}
                   {hasStock && product.hasOffer && (
-                    <div className="absolute top-3 left-3 bg-[#C4A47C] text-white text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm bg-opacity-90">
+                    <div className="absolute top-3 left-3 bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
                       {product.offerPercentage}% OFF
                     </div>
                   )}
@@ -157,7 +187,7 @@ const ProductDetail = () => {
         {/* DESKTOP: Image Gallery Side */}
         <div className="hidden md:flex w-full md:w-1/2 lg:w-[45%] flex-row gap-6 justify-start">
           {/* Thumbnails */}
-          <div className="flex flex-col gap-3 w-[85px] overflow-y-auto no-scrollbar">
+          <div data-lenis-prevent className="flex flex-col gap-3 w-[85px] overflow-y-auto no-scrollbar">
             {product.images.map((img: string, idx: number) => (
               <button 
                 key={idx}
@@ -182,12 +212,12 @@ const ProductDetail = () => {
             <div className="relative aspect-[3/4] rounded-xl overflow-hidden shadow-sm bg-[#FAF8F5]">
               {selectedImage && <ImageMagnifier src={selectedImage} alt={product.name} />}
               {!hasStock && (
-                <div className="absolute top-4 left-4 bg-red-900/90 text-white text-[10px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
+                <div className="absolute top-4 left-4 bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
                   OUT OF STOCK
                 </div>
               )}
               {hasStock && product.hasOffer && (
-                <div className="absolute top-4 left-4 bg-[#C4A47C] text-white text-[10px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm bg-opacity-90">
+                <div className="absolute top-4 left-4 bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm">
                   {product.offerPercentage}% OFF
                 </div>
               )}
@@ -197,9 +227,9 @@ const ProductDetail = () => {
 
         {/* Product Info Side */}
         <div className="w-full md:w-1/2 lg:w-[45%] flex flex-col pt-0 md:pt-8 min-w-0 overflow-hidden">
-          <p className="text-[9px] md:text-sm tracking-widest text-charcoal/50 uppercase mb-2 md:mb-3 flex items-center justify-between">
+          <p className="text-[11px] md:text-sm tracking-widest text-charcoal/50 uppercase mb-2 md:mb-3 flex items-center justify-between">
             {product.category} Jewellery
-            <span className="font-mono text-[8px] md:text-xs">{product.productId}</span>
+            <span className="font-mono text-[11px] md:text-xs">{product.productId}</span>
           </p>
           <h1 className="text-[20px] md:text-4xl lg:text-5xl font-serif text-charcoal mb-2 md:mb-3 leading-tight">{product.name}</h1>
           
@@ -212,7 +242,7 @@ const ProductDetail = () => {
                   return <Star key={i} size={16} className={`w-[12px] h-[12px] md:w-[16px] md:h-[16px] ${i < Math.round(avg) ? 'text-[#C4A47C] fill-[#C4A47C]' : 'text-charcoal/20'}`} />
                 })}
               </div>
-              <span className="text-[9px] md:text-sm text-charcoal/60">({reviews.length} reviews)</span>
+              <span className="text-[11px] md:text-sm text-charcoal/60">({reviews.length} {reviews.length === 1 ? 'review' : 'reviews'})</span>
             </div>
           )}
 
@@ -233,10 +263,10 @@ const ProductDetail = () => {
           {product.sizes && product.sizes.length > 0 && (
             <div className="mb-6 md:mb-8 p-3.5 md:p-4 bg-cream/60 border border-charcoal/10 rounded-xl animate-fade-in">
               <div className="flex justify-between items-center mb-2.5">
-                <span className="text-[10px] md:text-xs uppercase tracking-widest text-charcoal/80 font-medium">
+                <span className="text-[11px] md:text-xs uppercase tracking-widest text-charcoal/80 font-medium">
                   Bangle Size
                 </span>
-                <span className="text-[10px] md:text-xs text-[#C4A47C] font-semibold">
+                <span className="text-[11px] md:text-xs text-[#C4A47C] font-semibold">
                   Selected: {selectedSize}
                 </span>
               </div>
@@ -279,7 +309,7 @@ const ProductDetail = () => {
                 }
                 addToCart(itemData);
               }} 
-              className={`flex-1 btn-luxury btn-luxury-solid py-2.5 md:py-4 flex items-center justify-center gap-2 md:gap-3 text-[10px] md:text-sm min-w-0 ${!hasStock ? 'opacity-50 cursor-not-allowed bg-charcoal/50 border-none hover:bg-charcoal/50 hover:text-white' : ''}`}
+              className={`flex-1 btn-luxury btn-luxury-solid py-2.5 md:py-4 flex items-center justify-center gap-2 md:gap-3 text-[11px] md:text-sm min-w-0 ${!hasStock ? 'opacity-50 cursor-not-allowed bg-charcoal/50 border-none hover:bg-charcoal/50 hover:text-white' : ''}`}
             >
               {hasStock ? (
                 <><ShoppingBag size={14} className="md:w-[18px] md:h-[18px]" /> Add to Cart</>
@@ -314,9 +344,9 @@ const ProductDetail = () => {
           </div>
           
           {hasStock && product.stock < 5 && (
-            <p className="text-orange-600/80 text-[10px] md:text-sm font-medium mb-4 md:mb-8 flex items-center gap-1.5 md:gap-2">
+            <p className="text-orange-600/80 text-[11px] md:text-sm font-medium mb-4 md:mb-8 flex items-center gap-1.5 md:gap-2">
               <span className="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-orange-500 animate-pulse"></span>
-              Only {product.stock} items left in stock. Hurry!
+              Only {product.stock} {product.stock === 1 ? 'item' : 'items'} left in stock. Hurry!
             </p>
           )}
 
@@ -324,12 +354,12 @@ const ProductDetail = () => {
           <div className="border-t border-charcoal/10">
             <details className="group [&_summary::-webkit-details-marker]:hidden" open>
               <summary className="flex items-center justify-between py-3 md:py-5 cursor-pointer text-charcoal">
-                <span className="font-medium uppercase tracking-widest text-[9px] md:text-sm">Product Details</span>
+                <span className="font-medium uppercase tracking-widest text-[11px] md:text-sm">Product Details</span>
                 <span className="transition duration-300 group-open:-rotate-180">
                   <svg fill="none" height="20" shapeRendering="geometricPrecision" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 24 24" className="w-[14px] md:w-[24px]"><path d="M6 9l6 6 6-6"></path></svg>
                 </span>
               </summary>
-              <div className="text-charcoal/60 text-[10px] md:text-sm font-light leading-relaxed pb-3 md:pb-6 animate-fade-in">
+              <div className="text-charcoal/60 text-[11px] md:text-sm font-light leading-relaxed pb-3 md:pb-6 animate-fade-in">
                 <ul className="list-disc pl-4 space-y-1.5 md:space-y-2">
                   <li>Premium quality plating ensuring long-lasting shine.</li>
                   <li>Hypoallergenic materials suitable for sensitive skin.</li>
@@ -341,12 +371,12 @@ const ProductDetail = () => {
             
             <details className="group [&_summary::-webkit-details-marker]:hidden border-t border-charcoal/10" open>
               <summary className="flex items-center justify-between py-3 md:py-5 cursor-pointer text-charcoal">
-                <span className="font-medium uppercase tracking-widest text-[9px] md:text-sm">Care Instructions</span>
+                <span className="font-medium uppercase tracking-widest text-[11px] md:text-sm">Care Instructions</span>
                 <span className="transition duration-300 group-open:-rotate-180">
                   <svg fill="none" height="20" shapeRendering="geometricPrecision" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 24 24" className="w-[14px] md:w-[24px]"><path d="M6 9l6 6 6-6"></path></svg>
                 </span>
               </summary>
-              <div className="text-charcoal/60 text-[10px] md:text-sm font-light leading-relaxed pb-3 md:pb-6">
+              <div className="text-charcoal/60 text-[11px] md:text-sm font-light leading-relaxed pb-3 md:pb-6">
                 Avoid direct contact with perfume, deodorant, and water. Store in a cool, dry place inside a ziplock bag or airtight container when not in use.
               </div>
             </details>
@@ -387,12 +417,12 @@ const ProductDetail = () => {
                   {/* Tags */}
                   <div className="absolute top-2 right-2 flex flex-col gap-1 items-end pointer-events-none z-10">
                     {!relHasStock && (
-                      <div className="bg-red-900/90 text-white text-[7px] md:text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm">
+                      <div className="bg-red-900/90 text-white text-[11px] md:text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm">
                         OUT OF STOCK
                       </div>
                     )}
                     {relHasStock && relProduct.hasOffer && (
-                      <div className="bg-[#C4A47C] text-white text-[7px] md:text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm">
+                      <div className="bg-[#C4A47C] text-white text-[11px] md:text-[8px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm">
                         {relProduct.offerPercentage}% OFF
                       </div>
                     )}
@@ -402,7 +432,7 @@ const ProductDetail = () => {
                   <h3 className="font-serif text-[13px] md:text-base text-charcoal mb-1 truncate">{relProduct.name}</h3>
                   <div className="flex items-center justify-center gap-2">
                     {relProduct.hasOffer && (
-                      <span className="text-charcoal/40 text-[10px] md:text-[11px] line-through">₹ {relProduct.basePrice}</span>
+                      <span className="text-charcoal/40 text-[11px] line-through">₹ {relProduct.basePrice}</span>
                     )}
                     <p className="text-[#C4A47C] text-[13px] md:text-[15px] font-medium">₹ {relProduct.finalPrice}</p>
                   </div>

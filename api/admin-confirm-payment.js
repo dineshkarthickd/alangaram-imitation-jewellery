@@ -2,10 +2,15 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
 import { requireAdmin } from './_lib/auth.js';
 import { confirmOrder } from './_lib/confirmOrder.js';
+import { isValidId } from './_lib/validation.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
+  }
+
+  if (!adminDb) {
+    return res.status(500).json({ error: 'Database unavailable' });
   }
 
   let adminUser;
@@ -17,12 +22,12 @@ export default async function handler(req, res) {
 
   const { firebase_order_id, razorpay_payment_id } = req.body || {};
 
-  if (!firebase_order_id || !razorpay_payment_id) {
-    return res.status(400).json({ error: 'Missing firebase_order_id or razorpay_payment_id' });
+  if (!isValidId(firebase_order_id) || typeof razorpay_payment_id !== 'string') {
+    return res.status(400).json({ error: 'Valid firebase_order_id and razorpay_payment_id are required' });
   }
 
-  const paymentId = String(razorpay_payment_id).trim();
-  if (!paymentId.startsWith('pay_')) {
+  const paymentId = razorpay_payment_id.trim();
+  if (!isValidId(paymentId) || !paymentId.startsWith('pay_')) {
     return res.status(400).json({ error: 'Invalid Razorpay payment ID. Must start with "pay_"' });
   }
 
@@ -30,7 +35,8 @@ export default async function handler(req, res) {
     const key_id = process.env.RAZORPAY_KEY_ID;
     const key_secret = process.env.RAZORPAY_KEY_SECRET;
     if (!key_id || !key_secret) {
-      return res.status(500).json({ error: 'Payment gateway configuration error' });
+      console.error('admin-confirm-payment: Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET');
+      return res.status(500).json({ error: 'Payment service unavailable' });
     }
 
     // 1. Fetch the order from Firestore
@@ -44,7 +50,8 @@ export default async function handler(req, res) {
     // 2. Fetch the payment from Razorpay
     const authHeader = 'Basic ' + Buffer.from(`${key_id}:${key_secret}`).toString('base64');
     const paymentRes = await fetch(`https://api.razorpay.com/v1/payments/${paymentId}`, {
-      headers: { Authorization: authHeader }
+      headers: { Authorization: authHeader },
+      signal: AbortSignal.timeout(8000)
     });
 
     if (!paymentRes.ok) {
@@ -83,6 +90,13 @@ export default async function handler(req, res) {
       source: 'manual-admin'
     });
 
+    if (confirmResult.alreadyProcessed) {
+      return res.status(200).json({
+        success: true,
+        alreadyPaid: true
+      });
+    }
+
     // 4. Record manual verification details and append to statusHistory
     const adminEmail = adminUser.email || 'admin';
     await orderRef.update({
@@ -104,8 +118,9 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('admin-confirm-payment error:', error);
-    return res.status(error.status || 500).json({
-      error: error.message || 'Internal Server Error'
+    const status = error.status || 500;
+    return res.status(status).json({
+      error: status < 500 ? (error.message || 'Request failed') : 'Internal server error'
     });
   }
 }

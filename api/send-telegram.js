@@ -15,18 +15,29 @@ export default async function handler(req, res) {
   try {
     const { customBotToken, customChatId } = req.body || {};
 
-    let botToken = customBotToken?.trim() || process.env.TELEGRAM_BOT_TOKEN;
-    let chatId = customChatId?.trim() || process.env.TELEGRAM_CHAT_ID;
+    const cleanStr = (val) => (typeof val === 'string' ? val.trim() : '');
+    const customToken = cleanStr(customBotToken);
+    const customChat = cleanStr(customChatId);
 
-    // Check dynamic Firestore settings if no direct override passed
-    if (!customBotToken || !customChatId) {
+    let botToken = '';
+    let chatId = '';
+
+    if (customToken || customChat) {
+      botToken = customToken;
+      chatId = customChat;
+    } else {
+      botToken = cleanStr(process.env.TELEGRAM_BOT_TOKEN);
+      chatId = cleanStr(process.env.TELEGRAM_CHAT_ID);
+
       if (adminDb) {
         try {
           const telegramSnap = await adminDb.collection('settings').doc('telegram').get();
           if (telegramSnap.exists) {
             const data = telegramSnap.data();
-            if (data?.botToken && data.botToken.trim()) botToken = data.botToken.trim();
-            if (data?.chatId && data.chatId.trim()) chatId = data.chatId.trim();
+            const dbToken = cleanStr(data?.botToken);
+            const dbChat = cleanStr(data?.chatId);
+            if (dbToken) botToken = dbToken;
+            if (dbChat) chatId = dbChat;
           }
         } catch (dbErr) {
           console.warn("Could not read dynamic telegram settings, using env fallback:", dbErr.message);
@@ -36,7 +47,7 @@ export default async function handler(req, res) {
 
     if (!botToken || !chatId) {
       return res.status(400).json({
-        error: 'Missing Telegram credentials. Please configure them in the Admin Dashboard or Vercel Environment Variables.'
+        error: 'Telegram credentials are not configured'
       });
     }
 
@@ -50,17 +61,23 @@ export default async function handler(req, res) {
         chat_id: chatId,
         text: testMessage,
         parse_mode: 'HTML'
-      })
+      }),
+      signal: AbortSignal.timeout(8000)
     });
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.description || 'Telegram API Test Error');
+      return res.status(400).json({
+        error: data.description || 'Telegram rejected the request'
+      });
     }
 
     return res.status(200).json({ success: true, message: 'Test message sent successfully!' });
   } catch (error) {
     console.error('Telegram Server Error:', error);
-    return res.status(500).json({ error: error.message || 'Failed to send telegram notification' });
+    const status = error.status && error.status < 500 ? error.status : 500;
+    return res.status(status).json({
+      error: status < 500 ? error.message : 'Failed to send telegram notification'
+    });
   }
 }

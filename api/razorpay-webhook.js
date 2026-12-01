@@ -1,8 +1,27 @@
 import crypto from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from './_lib/firebaseAdmin.js';
-import { confirmOrder } from './_lib/confirmOrder.js';
+import { confirmOrder, recordExtraPayment } from './_lib/confirmOrder.js';
 import { sendTelegramIssueAlert } from './_lib/notify.js';
+import { isValidId } from './_lib/validation.js';
+
+const unmatchedCapturedAlerted = new Set();
+
+async function alertUnmatchedCaptured(paymentId, amountPaise, detail) {
+  const dedupeKey = paymentId ? String(paymentId) : null;
+  if (!dedupeKey || unmatchedCapturedAlerted.has(dedupeKey)) return;
+  unmatchedCapturedAlerted.add(dedupeKey);
+  const amountRupees = amountPaise != null ? Number(amountPaise) / 100 : 0;
+  try {
+    await sendTelegramIssueAlert(
+      { orderId: 'UNMATCHED', totalAmount: amountRupees, customerInfo: {}, items: [] },
+      'unmatched_payment',
+      `${detail} (Payment ID: ${dedupeKey}, Amount: ₹${amountRupees})`
+    );
+  } catch (alertErr) {
+    console.error('Failed to send unmatched payment Telegram alert:', alertErr.message);
+  }
+}
 
 async function getRawBody(req) {
   if (req.rawBody) {
@@ -37,7 +56,7 @@ export default async function handler(req, res) {
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
   if (!webhookSecret) {
     console.error("Missing RAZORPAY_WEBHOOK_SECRET in environment variables");
-    return res.status(500).json({ error: 'Webhook secret not configured' });
+    return res.status(500).json({ error: 'Service unavailable' });
   }
 
   let rawBodyBuf;
@@ -77,9 +96,13 @@ export default async function handler(req, res) {
   const paymentEntity = payload.payload?.payment?.entity;
   const orderEntity = payload.payload?.order?.entity;
 
-  const razorpayOrderId = paymentEntity?.order_id || orderEntity?.id;
-  const razorpayPaymentId = paymentEntity?.id;
-  let firebaseOrderId = paymentEntity?.notes?.firebase_order_id || orderEntity?.notes?.firebase_order_id;
+  const rawRazorpayOrderId = paymentEntity?.order_id || orderEntity?.id;
+  const rawRazorpayPaymentId = paymentEntity?.id;
+  const rawFirebaseOrderId = paymentEntity?.notes?.firebase_order_id || orderEntity?.notes?.firebase_order_id;
+
+  const razorpayOrderId = isValidId(rawRazorpayOrderId) ? rawRazorpayOrderId : null;
+  const razorpayPaymentId = isValidId(rawRazorpayPaymentId) ? rawRazorpayPaymentId : null;
+  let firebaseOrderId = isValidId(rawFirebaseOrderId) ? rawFirebaseOrderId : null;
 
   // Fallback to querying orders where razorpayOrderIds array-contains or razorpayOrderId ==
   if (!firebaseOrderId && razorpayOrderId && adminDb) {
@@ -112,12 +135,13 @@ export default async function handler(req, res) {
         }
         const authHeader = 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64');
         const rzpRes = await fetch(`https://api.razorpay.com/v1/payments/${razorpayPaymentId}`, {
-          headers: { Authorization: authHeader }
+          headers: { Authorization: authHeader },
+          signal: AbortSignal.timeout(8000)
         });
         if (!rzpRes.ok) {
           const errText = await rzpRes.text().catch(() => '');
           console.error(`Razorpay API call failed for payment ${razorpayPaymentId} (status ${rzpRes.status}):`, errText);
-          if (rzpRes.status >= 500) {
+          if (rzpRes.status >= 500 || rzpRes.status === 429 || rzpRes.status === 401) {
             return res.status(500).json({ error: `Razorpay API error: ${rzpRes.status}` });
           }
           return res.status(200).json({ received: true });
@@ -130,6 +154,13 @@ export default async function handler(req, res) {
 
       if (paymentApiData.status !== 'captured' || paymentApiData.order_id !== razorpayOrderId) {
         console.warn(`Payment ${razorpayPaymentId} verification failed: status='${paymentApiData.status}', order_id='${paymentApiData.order_id}' (expected captured and ${razorpayOrderId})`);
+        if (paymentApiData.status === 'captured') {
+          await alertUnmatchedCaptured(
+            razorpayPaymentId,
+            paymentApiData.amount,
+            `Captured payment order_id mismatch (${paymentApiData.order_id} != ${razorpayOrderId})`
+          );
+        }
         return res.status(200).json({ received: true });
       }
 
@@ -146,23 +177,11 @@ export default async function handler(req, res) {
         console.error(`Failed to confirm order ${firebaseOrderId} via webhook:`, confErr.message);
         if (confErr.status === 409 && paymentApiData.status === 'captured') {
           try {
-            const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
-            const extraPaymentItem = {
-              paymentId: razorpayPaymentId,
-              amount: paymentApiData.amount / 100,
-              at: new Date().toISOString()
-            };
-            await orderRef.update({
-              extraPayments: FieldValue.arrayUnion(extraPaymentItem)
+            await recordExtraPayment({
+              firebaseOrderId,
+              razorpayPaymentId,
+              amountRupees: paymentApiData.amount / 100
             });
-            const freshDoc = await orderRef.get();
-            const freshOrder = { ...freshDoc.data(), id: freshDoc.id };
-            const paidRupees = paymentApiData.amount / 100;
-            await sendTelegramIssueAlert(
-              freshOrder,
-              'extra_payment',
-              `Customer paid ₹${paidRupees} again (${razorpayPaymentId}). Refund in Razorpay.`
-            );
           } catch (extraErr) {
             console.error("Failed recording extra payment in webhook:", extraErr.message);
           }
@@ -170,34 +189,59 @@ export default async function handler(req, res) {
         }
 
         if (!confErr.status || confErr.status >= 500) {
-          return res.status(500).json({ error: confErr.message || 'Internal server error confirming order' });
+          return res.status(500).json({ error: 'Internal server error' });
+        }
+
+        if (
+          confErr.status === 404 ||
+          (confErr.status === 400 && /notes do not match|Payment order mismatch/i.test(confErr.message))
+        ) {
+          await alertUnmatchedCaptured(razorpayPaymentId, paymentApiData.amount, confErr.message);
         }
 
         return res.status(200).json({ received: true });
       }
     } else {
       console.warn(`Webhook ${event} received but missing identifiers: firebaseOrderId=${firebaseOrderId}, razorpayOrderId=${razorpayOrderId}, razorpayPaymentId=${razorpayPaymentId}`);
+      if (event === 'order.paid' || paymentEntity?.status === 'captured') {
+        await alertUnmatchedCaptured(
+          razorpayPaymentId || razorpayOrderId || `missing_${event}`,
+          paymentEntity?.amount ?? orderEntity?.amount_paid ?? orderEntity?.amount,
+          `Missing order identifiers on ${event}`
+        );
+      }
     }
   } else if (event === 'payment.failed') {
     if (firebaseOrderId && adminDb) {
       try {
         const orderRef = adminDb.collection('orders').doc(firebaseOrderId);
-        const orderDoc = await orderRef.get();
-        if (orderDoc.exists) {
-          const orderData = { ...orderDoc.data(), id: orderDoc.id };
-          if (orderData.status === 'Pending Payment') {
-            const failReason = paymentEntity?.error_description || paymentEntity?.error_reason || 'Payment failed';
-            await orderRef.update({ failureReason: failReason });
-            
-            // Check if alert already sent
-            const alertsSent = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
-            if (!alertsSent.includes('payment_failed')) {
-              await orderRef.update({
-                alertsSent: [...alertsSent, 'payment_failed']
-              });
-              await sendTelegramIssueAlert(orderData, 'payment_failed', failReason);
-            }
+        const failReason = paymentEntity?.error_description || paymentEntity?.error_reason || 'Payment failed';
+        const txResult = await adminDb.runTransaction(async (transaction) => {
+          const orderDoc = await transaction.get(orderRef);
+          if (!orderDoc.exists) return null;
+
+          const orderData = { id: orderDoc.id, ...orderDoc.data() };
+          const confirmedStatuses = ['Order Confirmed', 'Shipping', 'Ready to Deliver', 'Delivered Successfully'];
+          if (orderData.transactionId || confirmedStatuses.includes(orderData.status)) {
+            return { shouldAlert: false };
           }
+
+          const existingAlerts = Array.isArray(orderData.alertsSent) ? orderData.alertsSent : [];
+          const shouldAlert =
+            !existingAlerts.includes('payment_failed') &&
+            !existingAlerts.includes('checkout_closed');
+
+          const updates = { failureReason: failReason };
+          if (shouldAlert) {
+            updates.alertsSent = FieldValue.arrayUnion('payment_failed');
+          }
+          transaction.update(orderRef, updates);
+
+          return { shouldAlert, order: orderData };
+        });
+
+        if (txResult?.shouldAlert && txResult.order) {
+          await sendTelegramIssueAlert(txResult.order, 'payment_failed', failReason);
         }
       } catch (failErr) {
         console.error("Error processing payment.failed webhook event:", failErr.message);

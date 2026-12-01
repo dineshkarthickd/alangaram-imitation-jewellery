@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { 
   signInWithPopup,
   signOut as firebaseSignOut,
@@ -8,6 +8,7 @@ import {
 import type { User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../config/firebase';
+import { lockScroll, unlockScroll } from '../utils/scrollLock';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -42,6 +43,9 @@ const resolveAdminStatus = async (user: User): Promise<boolean> => {
   }
 };
 
+const INACTIVITY_LIMIT_MS = 6 * 60 * 60 * 1000;
+const LAST_ACTIVE_KEY = 'alangaram_last_active';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,31 +55,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isWelcomeVisible, setIsWelcomeVisible] = useState(false);
   const [welcomeName, setWelcomeName] = useState("");
   const [isNewUser, setIsNewUser] = useState(false);
+  const welcomeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const lastActiveWriteRef = useRef<number>(0);
 
   // Standard Popup Login - fixed by vercel.json COOP headers
   const signInWithGoogle = async () => {
     try {
       const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
+        try {
+          localStorage.setItem(LAST_ACTIVE_KEY, Date.now().toString());
+        } catch {}
         const additionalInfo = getAdditionalUserInfo(result);
         setIsNewUser(!!additionalInfo?.isNewUser);
         setWelcomeName(result.user.displayName?.split(' ')[0] || "there");
         setIsWelcomeMounted(true);
         setTimeout(() => setIsWelcomeVisible(true), 10);
       }
-    } catch (error) {
-      console.error('Error signing in with Google:', error);
+    } catch (error: any) {
+      if (error?.code !== 'auth/popup-closed-by-user') {
+        console.error('Error signing in with Google:', error);
+      }
       throw error;
     }
   };
 
-  const closeWelcome = () => {
+  const closeWelcome = useCallback(() => {
     setIsWelcomeVisible(false);
     setTimeout(() => setIsWelcomeMounted(false), 500);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isWelcomeMounted || !isWelcomeVisible) return;
+    lockScroll();
+    welcomeButtonRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeWelcome();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      unlockScroll();
+    };
+  }, [isWelcomeMounted, isWelcomeVisible, closeWelcome]);
 
   const signOut = async () => {
     try {
+      try {
+        localStorage.removeItem(LAST_ACTIVE_KEY);
+      } catch {}
       await firebaseSignOut(auth);
     } catch (error) {
       console.error('Error signing out:', error);
@@ -83,41 +113,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Auto-logout after 6 hours of inactivity
-  const INACTIVITY_LIMIT_MS = 6 * 60 * 60 * 1000;
-  const LAST_ACTIVE_KEY = 'alangaram_last_active';
-
+  // Auto-logout after 6 hours of inactivity (check BEFORE refreshing on mount/login)
   useEffect(() => {
     if (!currentUser) return;
 
-    const updateActivity = () => {
-      localStorage.setItem(LAST_ACTIVE_KEY, Date.now().toString());
-    };
-
-    const events = ['mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
-    events.forEach(e => window.addEventListener(e, updateActivity, { passive: true }));
-    updateActivity();
-
-    const interval = setInterval(() => {
-      const lastActive = parseInt(localStorage.getItem(LAST_ACTIVE_KEY) || '0', 10);
-      if (Date.now() - lastActive > INACTIVITY_LIMIT_MS) {
+    try {
+      const storedLastActive = parseInt(localStorage.getItem(LAST_ACTIVE_KEY) || '0', 10);
+      if (storedLastActive > 0 && Date.now() - storedLastActive > INACTIVITY_LIMIT_MS) {
         localStorage.removeItem(LAST_ACTIVE_KEY);
         firebaseSignOut(auth);
+        return;
       }
+    } catch {}
+
+    const updateActivity = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastActiveWriteRef.current < 60 * 1000) return;
+      lastActiveWriteRef.current = now;
+      try {
+        localStorage.setItem(LAST_ACTIVE_KEY, now.toString());
+      } catch {}
+    };
+
+    const handleActivity = () => updateActivity(false);
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
+    events.forEach(e => window.addEventListener(e, handleActivity, { passive: true }));
+    updateActivity(true);
+
+    const interval = setInterval(() => {
+      try {
+        const lastActive = parseInt(localStorage.getItem(LAST_ACTIVE_KEY) || '0', 10);
+        if (lastActive > 0 && Date.now() - lastActive > INACTIVITY_LIMIT_MS) {
+          localStorage.removeItem(LAST_ACTIVE_KEY);
+          firebaseSignOut(auth);
+        }
+      } catch {}
     }, 60 * 1000);
 
     return () => {
-      events.forEach(e => window.removeEventListener(e, updateActivity));
+      events.forEach(e => window.removeEventListener(e, handleActivity));
       clearInterval(interval);
     };
-  }, [currentUser, INACTIVITY_LIMIT_MS]);
+  }, [currentUser]);
 
   // Auth state listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
-      if (user?.email) {
+      if (!user) {
+        try {
+          localStorage.removeItem(LAST_ACTIVE_KEY);
+        } catch {}
+        setIsAdmin(false);
+      } else if (user.email) {
         const adminStatus = await resolveAdminStatus(user);
+        if (auth.currentUser?.uid !== user.uid) {
+          return;
+        }
         setIsAdmin(adminStatus);
       } else {
         setIsAdmin(false);
@@ -129,9 +181,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <AuthContext.Provider value={{ currentUser, loading, isAdmin, signInWithGoogle, signOut }}>
-      {!loading && children}
+      {children}
       {isWelcomeMounted && (
         <div 
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="welcome-modal-title"
           className={`fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4 transition-opacity duration-500 ease-in-out ${isWelcomeVisible ? 'opacity-100' : 'opacity-0'}`}
         >
           <div 
@@ -144,15 +199,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 className="w-full h-full object-contain p-3"
               />
             </div>
-            <h2 className="font-serif text-2xl md:text-3xl text-charcoal mb-2">
+            <h2 id="welcome-modal-title" className="font-serif text-2xl md:text-3xl text-charcoal mb-2">
               {isNewUser ? 'Welcome' : 'Welcome back'}, {welcomeName}!
             </h2>
             <p className="text-charcoal/70 text-[13px] md:text-sm mb-6 md:mb-8 font-light">
               {isNewUser 
-                ? "We are delighted to have you. Enjoy a seamless experience as your wishlist and cart are now safely synced to your account."
-                : "It is wonderful to see you again. Your wishlist and cart have been safely restored and are ready for you."}
+                ? "We are delighted to have you. Enjoy a seamless experience as your wishlist and cart are saved to your account."
+                : "It is wonderful to see you again. Your wishlist and cart are saved to your account and ready for you."}
             </p>
             <button 
+              ref={welcomeButtonRef}
               onClick={closeWelcome}
               className="btn-luxury btn-luxury-solid w-full py-2.5 md:py-3.5 text-xs md:text-sm"
             >

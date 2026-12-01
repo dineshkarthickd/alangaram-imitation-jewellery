@@ -4,10 +4,9 @@ import { ZoomIn } from 'lucide-react';
 interface ImageMagnifierProps {
   src: string;
   alt: string;
-  hasOffer?: boolean;
 }
 
-const ImageMagnifier: React.FC<ImageMagnifierProps> = ({ src, alt, hasOffer }) => {
+const ImageMagnifier: React.FC<ImageMagnifierProps> = ({ src, alt }) => {
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [showMagnifier, setShowMagnifier] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
@@ -37,7 +36,7 @@ const ImageMagnifier: React.FC<ImageMagnifierProps> = ({ src, alt, hasOffer }) =
 
   return (
     <div 
-      className="relative flex-1 w-full max-w-[460px] aspect-[4/5] rounded-xl overflow-hidden shadow-[0_15px_40px_rgba(0,0,0,0.08)] bg-[#FAF8F5] md:cursor-zoom-in group"
+      className="relative w-full h-full overflow-hidden bg-[#FAF8F5] md:cursor-zoom-in group"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onMouseMove={handleMouseMove}
@@ -58,13 +57,6 @@ const ImageMagnifier: React.FC<ImageMagnifierProps> = ({ src, alt, hasOffer }) =
       <div className={`block absolute bottom-4 right-4 bg-white/80 backdrop-blur-sm p-2 rounded-full text-charcoal/60 shadow-sm pointer-events-none transition-opacity duration-300 ${isHovering ? 'opacity-0' : 'opacity-100'}`}>
         <ZoomIn size={20} strokeWidth={1.5} />
       </div>
-
-      {/* Offer Badge Overlay */}
-      {hasOffer && (
-        <div className="absolute top-4 right-4 bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-3 py-1.5 uppercase rounded-sm z-10 shadow-sm backdrop-blur-sm bg-opacity-90 pointer-events-none">
-          20% OFF
-        </div>
-      )}
     </div>
   );
 };

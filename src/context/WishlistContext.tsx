@@ -62,6 +62,10 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
 
   // 1. Initial Sync when user logs in
   useEffect(() => {
+    let cancelled = false;
+    let retried = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
     const syncWithCloud = async () => {
       if (currentUser) {
         const syncUid = currentUser.uid;
@@ -70,13 +74,12 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
           const snap = await getDoc(userRef);
 
           // If auth user changed while the sync was in flight, ignore the result
-          if (auth.currentUser?.uid !== syncUid) {
+          if (cancelled || auth.currentUser?.uid !== syncUid) {
             return;
           }
 
           // Cloud copy is the source of truth
           const cloudData: WishlistItem[] = snap.exists() ? (snap.data().wishlist || []) : [];
-          const merged: WishlistItem[] = [...cloudData];
 
           // Add only items that were added while logged out (guest session)
           let guestWishlist: WishlistItem[] = [];
@@ -86,37 +89,63 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
             guestWishlist = [];
           }
 
-          guestWishlist.forEach((guestItem: WishlistItem) => {
-            if (!merged.find(c => c.id === guestItem.id)) {
-              merged.push(guestItem);
-            }
-          });
-
           // Clear guest session wishlist additions once merged
           try {
             localStorage.removeItem('alangaram_guest_wishlist');
           } catch {}
 
-          if (auth.currentUser?.uid !== syncUid) {
+          if (cancelled || auth.currentUser?.uid !== syncUid) {
             return;
           }
 
-          setWishlistItems(merged);
-          await setDoc(userRef, { wishlist: merged }, { merge: true });
+          setWishlistItems(prev => {
+            const merged: WishlistItem[] = cloudData.map(item => ({ ...item }));
+            const fallbackGuest = guestWishlist.length > 0 ? guestWishlist : (prevUidRef.current === null ? prev : []);
+            fallbackGuest.forEach((guestItem: WishlistItem) => {
+              if (!merged.find(c => c.id === guestItem.id)) {
+                merged.push(guestItem);
+              }
+            });
+            return merged;
+          });
           setIsCloudSynced(true);
         } catch (error) {
           console.error("Error syncing wishlist with cloud:", error);
+          if (!retried && !cancelled) {
+            retried = true;
+            retryTimer = setTimeout(syncWithCloud, 3000);
+          }
         }
       } else {
         setIsCloudSynced(false);
       }
     };
     syncWithCloud();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [currentUser]);
+
+  // Cross-tab wishlist synchronization
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'alangaram_wishlist' || e.key === null) {
+        try {
+          setWishlistItems(e.newValue ? JSON.parse(e.newValue) : []);
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   // 2. Save changes to both LocalStorage and Cloud (if logged in & synced)
   useEffect(() => {
-    localStorage.setItem('alangaram_wishlist', JSON.stringify(wishlistItems));
+    try {
+      localStorage.setItem('alangaram_wishlist', JSON.stringify(wishlistItems));
+    } catch {}
     if (currentUser && isCloudSynced) {
       setDoc(doc(db, 'users', currentUser.uid), { wishlist: wishlistItems }, { merge: true }).catch(err => {
         console.error("Failed to save wishlist to cloud:", err);

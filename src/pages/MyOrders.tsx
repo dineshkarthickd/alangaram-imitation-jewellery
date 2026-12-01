@@ -1,56 +1,32 @@
-import { useEffect, useState } from 'react';
-import { collection, query, where, getDocs, limit, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { useEffect, useState, useMemo, useCallback } from 'react';
+import { collection, query, where, getDocs, limit, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, ArrowLeft, Copy, Star, ChevronDown, Check, X, UserCircle } from 'lucide-react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams, useLocation } from 'react-router-dom';
 import { parsePrice, formatPrice } from '../utils/price';
+import { hasUserReviewedProduct } from '../utils/reviews';
+import { isPaymentNotCompleted, isExpiredUnpaidOrder } from '../utils/orders';
 
-const getOrderAgeMs = (order: any): number => {
-  const now = Date.now();
-  if (order?.createdAt?.toMillis) {
-    return now - order.createdAt.toMillis();
-  }
-  if (typeof order?.createdAt?.toDate === 'function') {
-    return now - order.createdAt.toDate().getTime();
-  }
-  if (order?.createdAt?.seconds) {
-    return now - order.createdAt.seconds * 1000;
-  }
-  if (order?.createdAt) {
-    const t = new Date(order.createdAt).getTime();
-    if (!isNaN(t)) return now - t;
-  }
-  return 0;
-};
-
-export const isPaymentNotCompleted = (order: any): boolean => {
-  if (!order) return false;
-  const isUnpaid = !order.transactionId;
-  const isPendingOrFailed = ['Pending Payment', 'Payment Cancelled', 'Payment Failed'].includes(order.status);
-  if (!isUnpaid || !isPendingOrFailed) return false;
-  return getOrderAgeMs(order) > 30 * 60 * 1000;
-};
-
-export const isExpiredUnpaidOrder = (order: any): boolean => {
-  if (!isPaymentNotCompleted(order)) return false;
-  return getOrderAgeMs(order) > 7 * 24 * 60 * 60 * 1000;
-};
+export { isPaymentNotCompleted, isExpiredUnpaidOrder };
 
 const getPaidDateStr = (order: any): string => {
   if (order?.paidAt) {
     const d = order.paidAt.toDate ? order.paidAt.toDate() : new Date(order.paidAt);
-    if (!isNaN(d.getTime())) return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    if (!isNaN(d.getTime())) return d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
   }
   const d = order?.createdAt?.toDate ? order.createdAt.toDate() : new Date(order?.createdAt);
-  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
 };
 
 const MyOrders = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, loading: authLoading } = useAuth();
   const { addToCart } = useCart();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const orderQueryParam = searchParams.get('order');
   const [orders, setOrders] = useState<any[]>([]);
   const [recommendedProducts, setRecommendedProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,6 +45,7 @@ const MyOrders = () => {
   const [checkingReview, setCheckingReview] = useState(false);
 
   useEffect(() => {
+    if (authLoading) return;
     if (!currentUser) {
       navigate('/');
       return;
@@ -108,9 +85,14 @@ const MyOrders = () => {
 
     const fetchRecommendations = async () => {
       try {
-        const q = query(collection(db, 'products'), limit(4));
+        const q = query(collection(db, 'products'), limit(8));
         const snap = await getDocs(q);
-        setRecommendedProducts(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        setRecommendedProducts(
+          snap.docs
+            .map(doc => ({ id: doc.id, ...doc.data() }))
+            .filter((p: any) => !p.archived)
+            .slice(0, 4)
+        );
       } catch (err) {
         console.error("Error fetching recommendations", err);
       }
@@ -118,7 +100,7 @@ const MyOrders = () => {
 
     fetchOrders();
     fetchRecommendations();
-  }, [currentUser, navigate]);
+  }, [currentUser, authLoading, navigate]);
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -136,13 +118,13 @@ const MyOrders = () => {
   };
 
   const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {});
   };
 
-  const handleOpenDetails = async (item: any) => {
-    setSelectedItem(item);
+  const loadReviewStatus = useCallback(async (item: any) => {
     setShowDelivery(true);
     setShowPrice(true);
     setReviewSubmitted(false);
@@ -150,12 +132,12 @@ const MyOrders = () => {
     setReviewRating(5);
     setAlreadyReviewed(false);
 
-    if (currentUser && item.orderStatus === 'Delivered Successfully') {
+    if (currentUser && item?.orderStatus === 'Delivered Successfully') {
       const prodId = String(item.productId || item.id);
       setCheckingReview(true);
       try {
-        const revSnap = await getDoc(doc(db, 'products', prodId, 'reviews', currentUser.uid));
-        if (revSnap.exists()) {
+        const reviewed = await hasUserReviewedProduct(prodId, currentUser.uid);
+        if (reviewed) {
           setAlreadyReviewed(true);
         }
       } catch (err) {
@@ -164,7 +146,55 @@ const MyOrders = () => {
         setCheckingReview(false);
       }
     }
+  }, [currentUser]);
+
+  const handleOpenDetails = (item: any) => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setSearchParams({ order: item.uniqueKey }, { state: { fromList: true } });
+    setSelectedItem(item);
+    loadReviewStatus(item);
   };
+
+  // Flatten orders into a list of items for the minimal view
+  const allOrderItems = useMemo(
+    () =>
+      orders.flatMap(order =>
+        order.items?.map((item: any, index: number) => {
+          const orderDateObj = order.createdAt?.toDate ? order.createdAt.toDate() : new Date();
+          return {
+            ...item,
+            uniqueKey: `${order.id}-${index}`,
+            orderId: order.orderId,
+            orderDateStr: orderDateObj.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }),
+            fullDateStr: orderDateObj.toLocaleDateString(),
+            orderStatus: order.status || 'Order Confirmed',
+            customerInfo: order.customerInfo,
+            originalOrder: order
+          };
+        }) || []
+      ),
+    [orders]
+  );
+
+  // Sync selectedItem with ?order= query parameter so browser Back returns to list
+  useEffect(() => {
+    if (!orderQueryParam) {
+      setSelectedItem(null);
+      return;
+    }
+    if (allOrderItems.length > 0) {
+      const matched = allOrderItems.find(
+        (item: any) =>
+          item.uniqueKey === orderQueryParam ||
+          item.orderId === orderQueryParam ||
+          item.originalOrder?.id === orderQueryParam
+      );
+      if (matched && selectedItem?.uniqueKey !== matched.uniqueKey) {
+        setSelectedItem(matched);
+        loadReviewStatus(matched);
+      }
+    }
+  }, [orderQueryParam, allOrderItems, selectedItem, loadReviewStatus]);
 
   const handleSubmitReview = async () => {
     if (!currentUser || !selectedItem || !reviewText.trim()) return;
@@ -197,30 +227,22 @@ const MyOrders = () => {
     );
   }
 
-  // Flatten orders into a list of items for the minimal view
-  const allOrderItems = orders.flatMap(order => 
-    order.items?.map((item: any, index: number) => {
-      const orderDateObj = order.createdAt?.toDate ? order.createdAt.toDate() : new Date();
-      return {
-        ...item,
-        uniqueKey: `${order.id}-${index}`,
-        orderId: order.orderId,
-        orderDateStr: orderDateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-        fullDateStr: orderDateObj.toLocaleDateString(),
-        orderStatus: order.status || 'Order Confirmed',
-        customerInfo: order.customerInfo,
-        originalOrder: order
-      };
-    }) || []
-  );
-
   // === DETAIL VIEW ===
   if (selectedItem) {
     return (
       <div key="detail-view" className="pt-24 md:pt-35 pb-16 md:pb-24 px-4 md:px-12 w-full max-w-[100vw] md:max-w-[1000px] mx-auto animate-page-fade min-h-[70vh] min-w-0 overflow-x-hidden">
         {/* Header */}
         <div className="flex items-center justify-between mb-6 md:mb-8">
-          <button onClick={() => setSelectedItem(null)} className="flex items-center gap-2 md:gap-3 text-charcoal font-medium hover:opacity-70 transition-opacity text-base md:text-lg">
+          <button
+            onClick={() => {
+              if ((location.state as { fromList?: boolean } | null)?.fromList) {
+                navigate(-1);
+              } else {
+                setSearchParams({}, { replace: true });
+              }
+            }}
+            className="flex items-center gap-2 md:gap-3 text-charcoal font-medium hover:opacity-70 transition-opacity text-base md:text-lg"
+          >
             <ArrowLeft size={20} className="md:w-[24px] md:h-[24px]" /> Order Details
           </button>
         </div>
@@ -247,7 +269,7 @@ const MyOrders = () => {
               <span>Order #{selectedItem.orderId}</span>
               <button onClick={() => handleCopy(selectedItem.orderId)} className="hover:text-charcoal transition-colors relative">
                 <Copy size={12} className="md:w-[14px] md:h-[14px]" />
-                {copied && <span className="absolute -top-6 left-1/2 -translate-x-1/2 bg-charcoal text-white text-[9px] md:text-[10px] px-1.5 py-0.5 md:px-2 md:py-1 rounded">Copied!</span>}
+                {copied && <span className="absolute -top-6 left-1/2 -translate-x-1/2 bg-charcoal text-white text-[11px] px-1.5 py-0.5 md:px-2 md:py-1 rounded">Copied!</span>}
               </button>
             </div>
               {/* Status Timeline */}
@@ -296,7 +318,7 @@ const MyOrders = () => {
                         </div>
                         
                         {/* Steps */}
-                        {['Confirmed', 'Shipping', 'Out for Delivery', 'Delivered'].map((step, index) => {
+                        {['Confirmed', 'Shipping', 'Ready to Deliver', 'Delivered'].map((step, index) => {
                           const statusOrder = ['Order Confirmed', 'Shipping', 'Ready to Deliver', 'Delivered Successfully'];
                           const currentStatusIndex = statusOrder.indexOf(selectedItem.orderStatus);
                           const isCompleted = currentStatusIndex >= index;
@@ -307,7 +329,7 @@ const MyOrders = () => {
                               <div className={`w-6 h-6 md:w-8 md:h-8 rounded-full flex items-center justify-center border-2 mb-2 transition-colors duration-500 ${isCompleted ? 'border-green-600 bg-green-600 text-white' : 'border-gray-300 bg-white text-gray-300'}`}>
                                 {isCompleted ? <Check size={14} strokeWidth={3} className="md:w-[16px] md:h-[16px]" /> : <div className="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-gray-300" />}
                               </div>
-                              <p className={`text-center text-[10px] md:text-[11px] leading-tight px-1 md:px-2 ${isCurrent ? 'font-bold text-charcoal' : (isCompleted ? 'font-medium text-charcoal' : 'font-medium text-charcoal/40')}`}>
+                              <p className={`text-center text-[11px] leading-tight px-1 md:px-2 ${isCurrent ? 'font-bold text-charcoal' : (isCompleted ? 'font-medium text-charcoal' : 'font-medium text-charcoal/40')}`}>
                                 {step}
                               </p>
                             </div>
@@ -341,13 +363,15 @@ const MyOrders = () => {
 
             {/* Delivery Details */}
             <div className="border border-charcoal/10 rounded-lg md:rounded-xl mb-4 overflow-hidden w-full min-w-0">
-              <div 
+              <button 
+                type="button"
+                aria-expanded={showDelivery}
                 onClick={() => setShowDelivery(!showDelivery)}
-                className="p-3 md:p-4 border-b border-charcoal/5 flex justify-between items-center bg-white cursor-pointer hover:bg-charcoal/5 transition-colors"
+                className="w-full text-left p-3 md:p-4 border-b border-charcoal/5 flex justify-between items-center bg-white cursor-pointer hover:bg-charcoal/5 transition-colors"
               >
                 <h4 className="font-bold text-charcoal text-[12px] md:text-base">Delivery details</h4>
                 <ChevronDown size={16} className={`md:w-[20px] md:h-[20px] text-charcoal/40 transition-transform duration-300 ${showDelivery ? 'rotate-180' : ''}`} />
-              </div>
+              </button>
               {showDelivery && (
                 <div className="p-3 md:p-4 bg-[#FAF8F5] text-[11px] md:text-sm text-charcoal/80 leading-relaxed animate-fade-in w-full min-w-0">
                   <p className="font-medium text-charcoal mb-1">{selectedItem.orderStatus === 'Delivered Successfully' ? 'Delivered to' : 'Deliver to'} {selectedItem.customerInfo?.name?.toUpperCase() || 'CUSTOMER'}</p>
@@ -360,13 +384,15 @@ const MyOrders = () => {
 
             {/* Price Details */}
             <div className="border border-charcoal/10 rounded-lg md:rounded-xl overflow-hidden mb-8 md:mb-12 w-full min-w-0">
-              <div 
+              <button 
+                type="button"
+                aria-expanded={showPrice}
                 onClick={() => setShowPrice(!showPrice)}
-                className="p-3 md:p-4 border-b border-charcoal/5 flex justify-between items-center bg-white cursor-pointer hover:bg-charcoal/5 transition-colors"
+                className="w-full text-left p-3 md:p-4 border-b border-charcoal/5 flex justify-between items-center bg-white cursor-pointer hover:bg-charcoal/5 transition-colors"
               >
                 <h4 className="font-bold text-charcoal text-[12px] md:text-base">Price details</h4>
                 <ChevronDown size={16} className={`md:w-[20px] md:h-[20px] text-charcoal/40 transition-transform duration-300 ${showPrice ? 'rotate-180' : ''}`} />
-              </div>
+              </button>
               {showPrice && (() => {
                 const unitPrice = parsePrice(selectedItem.price);
                 const qty = Number(selectedItem.quantity) || 1;
@@ -389,12 +415,12 @@ const MyOrders = () => {
                     </div>
 
                     <div className="flex justify-between font-bold text-charcoal text-[13px] md:text-base">
-                      <span>Order Total</span>
+                      <span>Full order total</span>
                       <span>₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</span>
                     </div>
                     
                     {selectedItem.originalOrder?.transactionId ? (
-                      <p className="text-[10px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
+                      <p className="text-[11px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
                         Paid by {selectedItem.originalOrder?.paymentMode === 'TEST' ? 'Test Mode' : 'UPI Transfer'}
                       </p>
                     ) : null}
@@ -445,18 +471,19 @@ const MyOrders = () => {
                   )}
                   <div>
                     <p className="text-[11px] md:text-sm font-medium text-charcoal">{currentUser?.displayName || 'Anonymous User'}</p>
-                    <p className="text-[9px] md:text-xs text-charcoal/50">Posting publicly</p>
+                    <p className="text-[11px] md:text-xs text-charcoal/50">Posting publicly</p>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Rating</label>
+                  <label className="block text-[11px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Rating</label>
                   <div className="flex items-center gap-1 cursor-pointer">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
                         type="button"
                         key={star}
-                        className="p-1 transition-transform hover:scale-110 focus:outline-none"
+                        aria-label={`Rate ${star} out of 5 stars`}
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center transition-transform hover:scale-110 focus:outline-none"
                         onClick={() => setReviewRating(star)}
                         onMouseEnter={() => setReviewHover(star)}
                         onMouseLeave={() => setReviewHover(0)}
@@ -471,9 +498,10 @@ const MyOrders = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Experience</label>
+                  <label className="block text-[11px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Experience</label>
                   <textarea 
                     required
+                    maxLength={1000}
                     rows={4} 
                     placeholder="What did you love about this piece? How was the quality?"
                     className="w-full bg-white border border-charcoal/10 rounded-md md:rounded-lg p-3 md:p-4 outline-none focus:border-[#C4A47C] transition-colors resize-none text-[12px] md:text-sm shadow-inner"
@@ -485,7 +513,7 @@ const MyOrders = () => {
                 <button 
                   onClick={handleSubmitReview}
                   disabled={submittingReview || !reviewText.trim()}
-                  className="btn-luxury btn-luxury-solid w-full py-2.5 md:py-3.5 flex items-center justify-center gap-2 text-[10px] md:text-sm"
+                  className="btn-luxury btn-luxury-solid w-full py-2.5 md:py-3.5 flex items-center justify-center gap-2 text-[11px] md:text-sm"
                 >
                   {submittingReview ? <><Loader2 className="animate-spin" size={16} /> Posting...</> : 'Post Review'}
                 </button>
@@ -504,32 +532,34 @@ const MyOrders = () => {
               {recommendedProducts.map(product => {
                 const hasStock = product.stock > 0;
                 return (
-                  <Link to={`/product/${product.id}`} key={product.id} className="group cursor-pointer flex flex-col">
+                  <div key={product.id} className="group flex flex-col">
                     <div className="relative aspect-[4/5] md:aspect-[3/4] overflow-hidden bg-[#FAF8F5] mb-3 md:mb-4 rounded-lg shadow-sm group-hover:shadow-md transition-shadow">
-                      <img 
-                        src={product.images[0]} 
-                        alt={product.name} 
-                        className={`absolute inset-0 w-full h-full object-contain md:object-cover mix-blend-multiply transition-all duration-700 ${product.images.length > 1 ? 'md:group-hover:opacity-0' : 'md:group-hover:scale-105'}`}
-                        loading="lazy"
-                      />
-                      {product.images.length > 1 && (
+                      <Link to={`/product/${product.id}`} className="block w-full h-full cursor-pointer" aria-label={product.name}>
                         <img 
-                          src={product.images[1]} 
-                          alt={`${product.name} worn`} 
-                          className="absolute inset-0 w-full h-full object-contain md:object-cover mix-blend-multiply opacity-0 transition-all duration-700 md:group-hover:opacity-100 md:group-hover:scale-105"
+                          src={product.images[0]} 
+                          alt={product.name} 
+                          className={`absolute inset-0 w-full h-full object-contain md:object-cover mix-blend-multiply transition-all duration-700 ${product.images.length > 1 ? 'md:group-hover:opacity-0' : 'md:group-hover:scale-105'}`}
                           loading="lazy"
                         />
-                      )}
-                      <div className="absolute inset-0 bg-black/5 opacity-0 md:group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                        {product.images.length > 1 && (
+                          <img 
+                            src={product.images[1]} 
+                            alt={`${product.name} worn`} 
+                            className="absolute inset-0 w-full h-full object-contain md:object-cover mix-blend-multiply opacity-0 transition-all duration-700 md:group-hover:opacity-100 md:group-hover:scale-105"
+                            loading="lazy"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-black/5 opacity-0 md:group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                      </Link>
                       
                       <div className="absolute top-2 right-2 flex flex-col gap-1 items-end z-10 pointer-events-none">
                         {!hasStock && (
-                          <div className="bg-red-900/90 text-white text-[8px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                          <div className="bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                             OUT OF STOCK
                           </div>
                         )}
                         {hasStock && product.hasOffer && (
-                          <div className="bg-[#C4A47C] text-white text-[8px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                          <div className="bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                             {product.offerPercentage}% OFF
                           </div>
                         )}
@@ -538,8 +568,8 @@ const MyOrders = () => {
                       {hasStock && (
                         <div className="absolute bottom-2 left-1/2 -translate-x-1/2 md:translate-y-4 opacity-100 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 transition-all duration-500 w-[90%] md:w-[85%]">
                           <button 
-                            onClick={(e) => {
-                              e.preventDefault();
+                            type="button"
+                            onClick={() => {
                               if (product.sizes?.length > 0) {
                                 navigate(`/product/${product.id}`);
                                 return;
@@ -553,7 +583,7 @@ const MyOrders = () => {
                                 ...(product.stock != null ? { stock: product.stock } : {})
                               });
                             }} 
-                            className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-1.5 md:py-2 text-[9px] md:text-[10px]"
+                            className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-1.5 md:py-2 text-[11px]"
                           >
                             ADD TO CART
                           </button>
@@ -561,16 +591,16 @@ const MyOrders = () => {
                       )}
                     </div>
                     
-                    <div className="flex flex-col items-center text-center px-1">
+                    <Link to={`/product/${product.id}`} className="flex flex-col items-center text-center px-1">
                       <h3 className="font-serif text-[11px] md:text-base text-charcoal mb-0.5 md:mb-1 line-clamp-1">{product.name}</h3>
                       <div className="flex items-center gap-1.5 md:gap-2">
                         {product.hasOffer && (
-                          <span className="text-charcoal/40 text-[9px] md:text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
+                          <span className="text-charcoal/40 text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
                         )}
                         <p className="text-[#C4A47C] font-semibold text-[11px] md:text-[13px] tracking-wide">₹ {formatPrice(product.finalPrice)}</p>
                       </div>
-                    </div>
-                  </Link>
+                    </Link>
+                  </div>
                 );
               })}
             </div>
@@ -583,7 +613,7 @@ const MyOrders = () => {
   // === LIST VIEW ===
   return (
     <div key="list-view" className="pt-24 md:pt-35 pb-16 md:pb-24 px-4 md:px-12 w-full max-w-[100vw] md:max-w-[900px] mx-auto animate-page-fade min-h-[70vh] min-w-0 overflow-x-hidden">
-      <div className="flex items-center gap-2 text-[10px] md:text-xs uppercase tracking-widest text-charcoal/40 mb-6 md:mb-8">
+      <div className="flex items-center gap-2 text-[11px] md:text-xs uppercase tracking-widest text-charcoal/40 mb-6 md:mb-8">
         <button onClick={() => navigate('/')} className="hover:text-charcoal transition-colors">Home</button>
         <ChevronRight size={10} className="md:w-[12px] md:h-[12px]" />
         <span className="text-charcoal font-medium">My Orders</span>
@@ -600,17 +630,18 @@ const MyOrders = () => {
           />
           <h2 className="font-serif text-lg md:text-xl text-charcoal mb-1.5 md:mb-2">No orders yet</h2>
           <p className="text-charcoal/60 mb-4 md:mb-6 text-[12px] md:text-base">When you place an order, it will appear here.</p>
-          <button onClick={() => navigate('/products')} className="btn-luxury btn-luxury-solid px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm">
+          <button onClick={() => navigate('/products')} className="btn-luxury btn-luxury-solid px-6 md:px-8 py-2 md:py-3 text-[11px] md:text-sm">
             Start Shopping
           </button>
         </div>
       ) : (
         <div className="space-y-3 md:space-y-4 w-full min-w-0">
           {allOrderItems.map((item) => (
-            <div 
+            <button 
+              type="button"
               key={item.uniqueKey} 
               onClick={() => handleOpenDetails(item)}
-              className="bg-white border border-charcoal/10 rounded-lg md:rounded-xl p-3 md:p-5 flex flex-col md:flex-row gap-3 md:gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group w-full min-w-0"
+              className="w-full text-left bg-white border border-charcoal/10 rounded-lg md:rounded-xl p-3 md:p-5 flex flex-col md:flex-row gap-3 md:gap-4 items-start md:items-center cursor-pointer hover:shadow-md transition-all group min-w-0"
             >
               {/* Product Image & Title (Left Side) */}
               <div className="flex gap-3 md:gap-4 flex-grow w-full min-w-0">
@@ -641,15 +672,15 @@ const MyOrders = () => {
                   <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[220px] flex-shrink-0 border-t md:border-t-0 border-charcoal/10 pt-3 md:pt-0 mt-2 md:mt-0 min-w-0">
                     <div className="flex flex-col items-start md:items-end mb-0 md:mb-2">
                       <p className="font-semibold text-charcoal text-[13px] md:text-sm">₹ {lineTotal.toLocaleString('en-IN')}</p>
-                      <p className="text-[10px] md:text-xs text-charcoal/50">Order Total: ₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</p>
+                      <p className="text-[11px] md:text-xs text-charcoal/50">Full order total: ₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</p>
                     </div>
                     <div className="text-right flex flex-col items-end min-w-0">
                       {item.originalOrder?.trackingId && !isFailedOrCancelled && !isUncompleted && (
-                        <div className="bg-[#fcfbf9] border border-[#e0d5c1] px-2 py-1 rounded mb-1 text-[10px] md:text-xs">
+                        <div className="bg-[#fcfbf9] border border-[#e0d5c1] px-2 py-1 rounded mb-1 text-[11px] md:text-xs">
                           <span className="text-[#C4A47C] font-semibold">Tracking:</span> {item.originalOrder.trackingId}
                         </div>
                       )}
-                      <div className="flex items-center justify-end gap-1 md:gap-1.5 text-[10px] md:text-xs font-medium">
+                      <div className="flex items-center justify-end gap-1 md:gap-1.5 text-[11px] md:text-xs font-medium">
                         {isUncompleted ? (
                           <>
                             <Clock size={14} className="text-gray-400" />
@@ -677,7 +708,7 @@ const MyOrders = () => {
                         )}
                       </div>
                       {!isFinalOrFailed && !isUncompleted && (
-                        <p className="text-[9px] md:text-[10px] text-[#C4A47C] font-semibold mt-1">
+                        <p className="text-[11px] text-[#C4A47C] font-semibold mt-1">
                           Expected Delivery: {item.customerInfo?.state === 'Tamil Nadu' ? '7–10 days' : 'depends on courier (usually 7–14 days)'}
                         </p>
                       )}
@@ -685,7 +716,7 @@ const MyOrders = () => {
                   </div>
                 );
               })()}
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -698,32 +729,34 @@ const MyOrders = () => {
             {recommendedProducts.map(product => {
               const hasStock = product.stock > 0;
               return (
-                <Link to={`/product/${product.id}`} key={product.id} className="group cursor-pointer flex flex-col">
+                <div key={product.id} className="group flex flex-col">
                   <div className="relative aspect-[4/5] md:aspect-[3/4] overflow-hidden bg-[#FAF8F5] mb-3 md:mb-4 rounded-lg shadow-sm group-hover:shadow-md transition-shadow">
-                    <img 
-                      src={product.images[0]} 
-                      alt={product.name} 
-                      className={`absolute inset-0 w-full h-full object-contain md:object-cover mix-blend-multiply transition-all duration-700 ${product.images.length > 1 ? 'md:group-hover:opacity-0' : 'md:group-hover:scale-105'}`}
-                      loading="lazy"
-                    />
-                    {product.images.length > 1 && (
+                    <Link to={`/product/${product.id}`} className="block w-full h-full cursor-pointer" aria-label={product.name}>
                       <img 
-                        src={product.images[1]} 
-                        alt={`${product.name} worn`} 
-                        className="absolute inset-0 w-full h-full object-contain md:object-cover mix-blend-multiply opacity-0 transition-all duration-700 md:group-hover:opacity-100 md:group-hover:scale-105"
+                        src={product.images[0]} 
+                        alt={product.name} 
+                        className={`absolute inset-0 w-full h-full object-contain md:object-cover mix-blend-multiply transition-all duration-700 ${product.images.length > 1 ? 'md:group-hover:opacity-0' : 'md:group-hover:scale-105'}`}
                         loading="lazy"
                       />
-                    )}
-                    <div className="absolute inset-0 bg-black/5 opacity-0 md:group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                      {product.images.length > 1 && (
+                        <img 
+                          src={product.images[1]} 
+                          alt={`${product.name} worn`} 
+                          className="absolute inset-0 w-full h-full object-contain md:object-cover mix-blend-multiply opacity-0 transition-all duration-700 md:group-hover:opacity-100 md:group-hover:scale-105"
+                          loading="lazy"
+                        />
+                      )}
+                      <div className="absolute inset-0 bg-black/5 opacity-0 md:group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                    </Link>
                     
                     <div className="absolute top-2 right-2 flex flex-col gap-1 items-end z-10 pointer-events-none">
                       {!hasStock && (
-                        <div className="bg-red-900/90 text-white text-[8px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                        <div className="bg-red-900/90 text-white text-[11px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                           OUT OF STOCK
                         </div>
                       )}
                       {hasStock && product.hasOffer && (
-                        <div className="bg-[#C4A47C] text-white text-[8px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                        <div className="bg-[#C4A47C] text-white text-[11px] font-bold tracking-[0.2em] px-2 py-0.5 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                           {product.offerPercentage}% OFF
                         </div>
                       )}
@@ -732,8 +765,8 @@ const MyOrders = () => {
                     {hasStock && (
                       <div className="absolute bottom-2 left-1/2 -translate-x-1/2 md:translate-y-4 opacity-100 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 transition-all duration-500 w-[90%] md:w-[85%]">
                         <button 
-                          onClick={(e) => {
-                            e.preventDefault();
+                          type="button"
+                          onClick={() => {
                             if (product.sizes?.length > 0) {
                               navigate(`/product/${product.id}`);
                               return;
@@ -747,7 +780,7 @@ const MyOrders = () => {
                               ...(product.stock != null ? { stock: product.stock } : {})
                             });
                           }} 
-                          className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-1.5 md:py-2 text-[9px] md:text-[10px]"
+                          className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-1.5 md:py-2 text-[11px]"
                         >
                           ADD TO CART
                         </button>
@@ -755,16 +788,16 @@ const MyOrders = () => {
                     )}
                   </div>
                   
-                  <div className="flex flex-col items-center text-center px-1">
+                  <Link to={`/product/${product.id}`} className="flex flex-col items-center text-center px-1">
                     <h3 className="font-serif text-[11px] md:text-base text-charcoal mb-0.5 md:mb-1 line-clamp-1">{product.name}</h3>
                     <div className="flex items-center gap-1.5 md:gap-2">
                       {product.hasOffer && (
-                        <span className="text-charcoal/40 text-[9px] md:text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
+                        <span className="text-charcoal/40 text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
                       )}
                       <p className="text-[#C4A47C] font-semibold text-[11px] md:text-[13px] tracking-wide">₹ {formatPrice(product.finalPrice)}</p>
                     </div>
-                  </div>
-                </Link>
+                  </Link>
+                </div>
               );
             })}
           </div>

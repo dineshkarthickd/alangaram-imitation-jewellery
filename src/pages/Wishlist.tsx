@@ -45,6 +45,7 @@ const Wishlist = () => {
 
   const handleAddToCart = (e: React.MouseEvent, item: WishlistItem, live?: any) => {
     e.preventDefault();
+    if (live?.archived === true) return;
 
     const effectiveStock = live?.stock !== undefined ? live.stock : item.stock;
     const effectivePrice = live?.finalPrice != null ? `₹ ${formatPrice(live.finalPrice)}` : item.price;
@@ -91,8 +92,10 @@ const Wishlist = () => {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-10 md:gap-x-8 md:gap-y-16">
         {wishlistItems.map((item) => {
           const live = liveProducts[item.id];
+          const isArchived = live?.archived === true;
           const effectiveStock = live?.stock !== undefined ? live.stock : item.stock;
           const hasStock = effectiveStock != null ? effectiveStock > 0 : true;
+          const isAvailable = !isArchived && hasStock;
           const effectivePrice = live?.finalPrice != null ? `₹ ${formatPrice(live.finalPrice)}` : item.price;
           const effectiveBasePrice = live?.basePrice != null ? `₹ ${formatPrice(live.basePrice)}` : item.basePrice;
           const effectiveHasOffer = live?.hasOffer !== undefined ? live.hasOffer : item.hasOffer;
@@ -112,16 +115,19 @@ const Wishlist = () => {
                 
                 {/* Badges container */}
                 <div className="absolute top-3 right-3 flex flex-col gap-2 items-end z-10 pointer-events-none">
-                  {!hasStock && (
+                  {isArchived ? (
+                    <div className="bg-red-900/90 text-white text-[9px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
+                      No longer available
+                    </div>
+                  ) : !hasStock ? (
                     <div className="bg-red-900/90 text-white text-[9px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                       OUT OF STOCK
                     </div>
-                  )}
-                  {hasStock && effectiveHasOffer && (
+                  ) : effectiveHasOffer ? (
                     <div className="bg-[#C4A47C] text-white text-[9px] font-bold tracking-[0.2em] px-2 py-1 uppercase rounded-sm shadow-sm backdrop-blur-sm">
                       {effectiveOfferPercentage}% OFF
                     </div>
-                  )}
+                  ) : null}
                 </div>
                 
                 <button 
@@ -136,7 +142,7 @@ const Wishlist = () => {
                 </button>
 
                 {/* Quick Add Button */}
-                {hasStock && (
+                {isAvailable && (
                   <div className="absolute bottom-3 md:bottom-4 left-1/2 -translate-x-1/2 translate-y-0 opacity-100 md:translate-y-4 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 transition-all duration-500 w-[90%] md:w-[85%] z-20">
                     <button 
                       onClick={(e) => handleAddToCart(e, item, live)} 
