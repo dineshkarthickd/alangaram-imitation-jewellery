@@ -13,9 +13,15 @@ const Cart = () => {
   const navigate = useNavigate();
   const [liveProducts, setLiveProducts] = useState<Record<string, any>>({});
 
+  const productIdsKey = Array.from(
+    new Set(cartItems.map(item => String(item.productId || item.id)))
+  )
+    .sort()
+    .join(',');
+
   useEffect(() => {
     let isMounted = true;
-    const uniqueIds = Array.from(new Set(cartItems.map(item => String(item.productId || item.id))));
+    const uniqueIds = productIdsKey ? productIdsKey.split(',') : [];
     if (uniqueIds.length === 0) return;
 
     const fetchLiveProducts = async () => {
@@ -39,7 +45,7 @@ const Cart = () => {
 
     fetchLiveProducts();
     return () => { isMounted = false; };
-  }, [cartItems]);
+  }, [productIdsKey]);
 
   const hasUnavailableItems = cartItems.some(
     item => liveProducts[String(item.productId || item.id)]?.archived === true
