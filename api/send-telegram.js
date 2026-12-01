@@ -61,12 +61,15 @@ export default async function handler(req, res) {
         chat_id: chatId,
         text: testMessage,
         parse_mode: 'HTML'
-      })
+      }),
+      signal: AbortSignal.timeout(8000)
     });
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.description || 'Telegram API Test Error');
+      return res.status(400).json({
+        error: data.description || 'Telegram rejected the request'
+      });
     }
 
     return res.status(200).json({ success: true, message: 'Test message sent successfully!' });
