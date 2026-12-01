@@ -803,25 +803,25 @@ const Checkout = () => {
           <form id="checkout-form" onSubmit={handlePlaceOrder} className="space-y-4 md:space-y-6" noValidate>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
               <div>
-                <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Full Name *</label>
-                <input type="text" name="name" value={formData.name} onChange={handleChange} className={`w-full bg-white/50 border ${formErrors.name ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
+                <label htmlFor="co-name" className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Full Name *</label>
+                <input type="text" id="co-name" aria-invalid={Boolean(formErrors.name)} name="name" value={formData.name} onChange={handleChange} className={`w-full bg-white/50 border ${formErrors.name ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
                 {formErrors.name && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.name}</p>}
               </div>
               <div>
-                <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Email Address *</label>
-                <input type="email" name="email" value={formData.email} onChange={handleChange} readOnly className="w-full bg-charcoal/5 border border-charcoal/10 px-3 md:px-4 py-2 md:py-3 rounded-md outline-none text-charcoal/60 cursor-not-allowed text-[12px] md:text-base" />
+                <label htmlFor="co-email" className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Email Address *</label>
+                <input type="email" id="co-email" aria-invalid={Boolean(formErrors.email)} name="email" value={formData.email} onChange={handleChange} readOnly className="w-full bg-charcoal/5 border border-charcoal/10 px-3 md:px-4 py-2 md:py-3 rounded-md outline-none text-charcoal/60 cursor-not-allowed text-[12px] md:text-base" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
               <div>
-                <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Phone Number *</label>
-                <input type="tel" name="phone" inputMode="numeric" value={formData.phone} onChange={handleChange} placeholder="+91 99999 99999" className={`w-full bg-white/50 border ${formErrors.phone ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
+                <label htmlFor="co-phone" className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Phone Number *</label>
+                <input type="tel" id="co-phone" aria-invalid={Boolean(formErrors.phone)} name="phone" inputMode="numeric" value={formData.phone} onChange={handleChange} placeholder="+91 99999 99999" className={`w-full bg-white/50 border ${formErrors.phone ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
                 {formErrors.phone && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.phone}</p>}
               </div>
               <div>
-                <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Pincode *</label>
-                <input type="text" name="pincode" inputMode="numeric" value={formData.pincode} onChange={handleChange} placeholder="600001" maxLength={6} className={`w-full bg-white/50 border ${formErrors.pincode ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
+                <label htmlFor="co-pincode" className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Pincode *</label>
+                <input type="text" id="co-pincode" aria-invalid={Boolean(formErrors.pincode)} name="pincode" inputMode="numeric" value={formData.pincode} onChange={handleChange} placeholder="600001" maxLength={6} className={`w-full bg-white/50 border ${formErrors.pincode ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
                 {formErrors.pincode && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.pincode}</p>}
               </div>
             </div>
@@ -838,7 +838,7 @@ const Checkout = () => {
                     }
                   }}
                 >
-                  <button 
+                  <button aria-label="State" aria-haspopup="listbox" 
                     type="button"
                     aria-expanded={isStateDropdownOpen}
                     onClick={() => setIsStateDropdownOpen(!isStateDropdownOpen)}
@@ -872,15 +872,15 @@ const Checkout = () => {
                 {formErrors.state && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.state}</p>}
               </div>
               <div>
-                <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">District *</label>
-                <input type="text" name="district" value={formData.district} onChange={handleChange} placeholder="e.g., Chennai" className={`w-full bg-white/50 border ${formErrors.district ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
+                <label htmlFor="co-district" className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">District *</label>
+                <input type="text" id="co-district" aria-invalid={Boolean(formErrors.district)} name="district" value={formData.district} onChange={handleChange} placeholder="e.g., Chennai" className={`w-full bg-white/50 border ${formErrors.district ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors text-[12px] md:text-base`} />
                 {formErrors.district && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.district}</p>}
               </div>
             </div>
 
             <div>
-              <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Complete Delivery Address *</label>
-              <textarea name="address" value={formData.address} onChange={handleChange} placeholder="Door Number, Street, Area" rows={3} className={`w-full bg-white/50 border ${formErrors.address ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors resize-none text-[12px] md:text-base`}></textarea>
+              <label htmlFor="co-address" className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Complete Delivery Address *</label>
+              <textarea id="co-address" aria-invalid={Boolean(formErrors.address)} name="address" value={formData.address} onChange={handleChange} placeholder="Door Number, Street, Area" rows={3} className={`w-full bg-white/50 border ${formErrors.address ? 'border-red-500' : 'border-charcoal/10'} px-3 md:px-4 py-2 md:py-3 rounded-md outline-none focus:border-[#C4A47C] transition-colors resize-none text-[12px] md:text-base`}></textarea>
               {formErrors.address && <p className="text-red-500 text-[10px] md:text-[11px] mt-1.5 font-medium">{formErrors.address}</p>}
             </div>
           </form>

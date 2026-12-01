@@ -337,7 +337,8 @@ const ProductDetail = () => {
                 }
               }}
               className="flex items-center justify-center text-charcoal/60 hover:text-red-500 transition-colors px-2 md:px-4"
-              aria-label="Toggle wishlist"
+              aria-label={isInWishlist(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}
+                  aria-pressed={isInWishlist(product.id)}
             >
               <Heart size={20} className={`md:w-[24px] md:h-[24px] transition-colors ${isInWishlist(product.id) ? "fill-red-500 text-red-500" : ""}`} />
             </button>

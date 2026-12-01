@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { User, ShoppingBag, Menu, X, Heart, ChevronDown } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
@@ -74,6 +74,22 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isMobileMenuOpen]);
 
+  // Accessibility: move focus into the drawer, make the page behind it inert, restore focus on close
+  const drawerWasOpen = useRef(false);
+  useEffect(() => {
+    const bg = [document.querySelector('main'), document.querySelector('footer')];
+    if (isMobileMenuOpen) {
+      drawerWasOpen.current = true;
+      bg.forEach(el => el?.setAttribute('inert', ''));
+      requestAnimationFrame(() => document.getElementById('mobile-menu-close')?.focus());
+    } else {
+      bg.forEach(el => el?.removeAttribute('inert'));
+      if (drawerWasOpen.current) document.getElementById('mobile-menu-open')?.focus();
+      drawerWasOpen.current = false;
+    }
+    return () => bg.forEach(el => el?.removeAttribute('inert'));
+  }, [isMobileMenuOpen]);
+
   // Prevent scrolling when mobile menu is open using ref-counted html scroll lock
   useEffect(() => {
     if (!isMobileMenuOpen) return;
@@ -98,6 +114,7 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
           <div className="md:hidden flex-1 flex justify-start">
             <button 
               type="button"
+              id="mobile-menu-open"
               onClick={() => setIsMobileMenuOpen(true)}
               aria-label="Open menu"
               aria-expanded={isMobileMenuOpen}
@@ -310,6 +327,7 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
           </Link>
           <button 
             type="button"
+            id="mobile-menu-close"
             onClick={() => setIsMobileMenuOpen(false)}
             aria-label="Close menu"
             className="text-charcoal hover:opacity-50 transition-opacity min-w-[40px] min-h-[40px] flex items-center justify-center -mr-2"

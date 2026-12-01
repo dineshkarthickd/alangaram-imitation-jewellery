@@ -502,6 +502,7 @@ const MyOrders = () => {
                   <textarea 
                     required
                     maxLength={1000}
+                    aria-label="Your review"
                     rows={4} 
                     placeholder="What did you love about this piece? How was the quality?"
                     className="w-full bg-white border border-charcoal/10 rounded-md md:rounded-lg p-3 md:p-4 outline-none focus:border-[#C4A47C] transition-colors resize-none text-[12px] md:text-sm shadow-inner"

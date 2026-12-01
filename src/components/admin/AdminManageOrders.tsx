@@ -119,6 +119,17 @@ const AdminManageOrders = () => {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [resolvingAttention, setResolvingAttention] = useState(false);
   const [refundNotice, setRefundNotice] = useState<{ note?: string | null; stockNote?: string | null; skippedProductIds?: string[]; paymentId?: string } | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setDeliverConfirmOpen(false);
+      setCancelModalOpen(false);
+      setRefundNotice(null);
+      setSuccessPopup(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const executeStatusTransition = async (targetStatus: string) => {
     if (!selectedAdminOrder || updatingStatus) return;
@@ -1240,7 +1251,7 @@ const AdminManageOrders = () => {
     
       {/* DELIVERED CONFIRMATION MODAL */}
       {deliverConfirmOpen && selectedAdminOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
             <h3 className="font-serif text-xl text-charcoal mb-2">Mark Order #{selectedAdminOrder.orderId} as Delivered?</h3>
             <p className="text-xs md:text-sm text-charcoal/70 mb-6">
@@ -1271,7 +1282,7 @@ const AdminManageOrders = () => {
 
       {/* CANCEL CONFIRMATION MODAL */}
       {cancelModalOpen && selectedAdminOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
             <h3 className="font-serif text-xl text-charcoal mb-2">Cancel Order #{selectedAdminOrder.orderId}</h3>
             <p className="text-xs md:text-sm text-charcoal/70 mb-4">
@@ -1314,7 +1325,7 @@ const AdminManageOrders = () => {
 
       {/* REFUND NOTICE MODAL */}
       {refundNotice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
             <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4 text-amber-600">
               <AlertCircle size={24} />
@@ -1353,7 +1364,7 @@ const AdminManageOrders = () => {
 
       {/* SUCCESS POPUP MODAL */}
       {successPopup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in">
           <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-scale-in text-center">
             <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4 text-green-600">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>

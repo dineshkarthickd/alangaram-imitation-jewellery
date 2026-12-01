@@ -10,6 +10,11 @@ const AdminManageReviews = () => {
   const reviewsFetched = useRef(false);
 
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string, productId: string } | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDeleteConfirm(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
@@ -170,7 +175,7 @@ const AdminManageReviews = () => {
 
       {/* --- CUSTOM DELETE CONFIRMATION MODAL --- */}
       {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-scale-in">
             <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mb-4 text-red-600">
               <AlertTriangle size={24} />

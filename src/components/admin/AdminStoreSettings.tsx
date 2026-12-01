@@ -374,7 +374,7 @@ const AdminStoreSettings = () => {
           <div className="flex items-center gap-3 mt-4">
             <button
               type="button"
-              disabled={isTestingTelegram || !telegramBotToken.trim() || !telegramChatId.trim()}
+              disabled={isTestingTelegram || (!!telegramBotToken.trim() !== !!telegramChatId.trim())}
               onClick={handleSendTestTelegram}
               className="px-4 py-2 bg-charcoal text-white hover:bg-charcoal/80 disabled:opacity-40 rounded text-xs font-medium flex items-center gap-2 transition-colors shadow-sm"
             >

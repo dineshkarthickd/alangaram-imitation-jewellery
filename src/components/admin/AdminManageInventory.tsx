@@ -29,6 +29,11 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
     blockingOrderIds?: string[];
     checkError?: boolean;
   } | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDeleteConfirm(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
@@ -133,6 +138,8 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
     setIsDeleting(true);
 
     try {
+      const reviewsSnap = await getDocs(collection(db, "products", deleteConfirm.id, "reviews"));
+      await Promise.all(reviewsSnap.docs.map(r => deleteDoc(r.ref)));
       await deleteDoc(doc(db, "products", deleteConfirm.id));
       setProductsList(prev => prev.filter(p => p.id !== deleteConfirm.id));
       setSelectedAdminProduct((prev: any) => prev && prev.id === deleteConfirm.id ? null : prev);
@@ -424,7 +431,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
         const hasOpenOrders = (deleteConfirm.blockingOrderIds?.length ?? 0) > 0;
         const deleteBlocked = hasOpenOrders || Boolean(deleteConfirm.checkError);
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
             <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
               <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mb-4 text-amber-700">
                 {deleteBlocked ? <AlertTriangle size={24} className="text-red-600" /> : <Archive size={24} />}
@@ -437,6 +444,7 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                 <div className="flex items-center gap-3 py-6 text-charcoal/60 text-xs md:text-sm">
                   <Loader2 size={18} className="animate-spin text-[#C4A47C]" />
                   <span>Checking for open orders...</span>
+                  <button type="button" onClick={() => setDeleteConfirm(null)} className="ml-auto px-3 py-1.5 rounded-md border border-charcoal/20 text-charcoal/70 hover:bg-charcoal/5">Cancel</button>
                 </div>
               ) : (
                 <>

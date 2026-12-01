@@ -204,7 +204,8 @@ const Home = () => {
                           }
                         }}
                         className="absolute top-3 left-3 bg-white/80 backdrop-blur-md p-1.5 md:p-2 rounded-full text-charcoal/60 hover:text-red-500 hover:bg-white transition-all shadow-sm z-20"
-                        aria-label="Toggle wishlist"
+                        aria-label={isInWishlist(item.id) ? 'Remove from wishlist' : 'Add to wishlist'}
+                  aria-pressed={isInWishlist(item.id)}
                       >
                         <Heart size={16} className={isInWishlist(item.id) ? "fill-red-500 text-red-500" : ""} />
                       </button>

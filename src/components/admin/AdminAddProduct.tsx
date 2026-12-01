@@ -10,6 +10,12 @@ interface AdminAddProductProps {
   onCancelEdit?: () => void;
 }
 
+const validateImageFile = (file: File): string => {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return 'Only JPG, PNG or WEBP images are allowed';
+  if (file.size > 5 * 1024 * 1024) return 'Image must be 5 MB or smaller';
+  return '';
+};
+
 const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEditingProduct, onCancelEdit }) => {
   const { currentUser } = useAuth();
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -331,6 +337,8 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
                 )}
                 <input type="file" className="hidden" accept="image/*" onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
+                    const err = validateImageFile(e.target.files[0]);
+                    if (err) { setFormErrors({...formErrors, mainImage: err}); e.target.value = ''; return; }
                     setMainImage(e.target.files[0]); setMainPreview(URL.createObjectURL(e.target.files[0])); setFormErrors({...formErrors, mainImage: ''});
                   }
                 }} />
@@ -350,10 +358,13 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
                 )}
                 <input ref={modelInputRef} type="file" className="hidden" accept="image/*" onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
+                    const err = validateImageFile(e.target.files[0]);
+                    if (err) { setFormErrors({...formErrors, modelImage: err}); e.target.value = ''; return; }
                     setModelImage(e.target.files[0]); setModelPreview(URL.createObjectURL(e.target.files[0]));
                   }
                 }} />
               </label>
+              {formErrors.modelImage && <p className="text-red-500 text-[10px] md:text-xs mt-1.5 font-medium">{formErrors.modelImage}</p>}
               {editingProduct && modelPreview && (
                 <button
                   type="button"
