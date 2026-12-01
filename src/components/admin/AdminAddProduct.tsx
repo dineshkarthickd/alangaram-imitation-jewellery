@@ -35,6 +35,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const loadedStockRef = useRef<number | null>(null);
+  const modelInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (editingProduct) {
@@ -124,11 +125,13 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
     const cleanName = formData.name.trim();
     const cleanDesc = formData.description.trim();
 
+    const initialSku = editingProduct?.productId?.replace('#', '').trim();
+    const isUnchangedEditSku = Boolean(editingProduct && cleanSku === initialSku);
     const errors: Record<string, string> = {};
     if (!editingProduct && !mainImage) errors.mainImage = "Product Image is required";
     if (!cleanSku) {
       errors.productId = "Product ID is required";
-    } else if (!/^\d+$/.test(cleanSku)) {
+    } else if (!isUnchangedEditSku && !/^\d+$/.test(cleanSku)) {
       errors.productId = "Product ID (SKU) must contain only digits";
     }
     if (!cleanName) errors.name = "Product Name is required";
@@ -337,7 +340,7 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
                     <p className="text-[10px] md:text-xs text-charcoal/50 mt-1">Model wearing the item</p>
                   </div>
                 )}
-                <input type="file" className="hidden" accept="image/*" onChange={(e) => {
+                <input ref={modelInputRef} type="file" className="hidden" accept="image/*" onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
                     setModelImage(e.target.files[0]); setModelPreview(URL.createObjectURL(e.target.files[0]));
                   }
@@ -349,6 +352,9 @@ const AdminAddProduct: React.FC<AdminAddProductProps> = ({ editingProduct, setEd
                   onClick={() => {
                     setModelImage(null);
                     setModelPreview(null);
+                    if (modelInputRef.current) {
+                      modelInputRef.current.value = '';
+                    }
                   }}
                   className="mt-2 text-[11px] md:text-xs text-red-600 hover:text-red-700 font-medium underline"
                 >
