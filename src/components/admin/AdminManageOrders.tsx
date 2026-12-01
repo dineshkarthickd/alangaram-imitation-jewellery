@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, getDocs, startAfter, where, updateDoc, serverTimestamp, arrayUnion, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, getDocs, startAfter, where, updateDoc, runTransaction, serverTimestamp, arrayUnion, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search, AlertCircle } from 'lucide-react';
@@ -88,7 +88,52 @@ const AdminManageOrders = () => {
   const [manualPayError, setManualPayError] = useState<string | null>(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [deliverConfirmOpen, setDeliverConfirmOpen] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [refundNotice, setRefundNotice] = useState<{ note?: string | null; stockNote?: string | null; paymentId?: string } | null>(null);
+
+  const executeStatusTransition = async (targetStatus: string) => {
+    if (!selectedAdminOrder || updatingStatus) return;
+    const orderId = selectedAdminOrder.id;
+    const expectedStatus = selectedAdminOrder.status;
+    setUpdatingStatus(true);
+    setGlobalError(null);
+    try {
+      const orderRef = doc(db, 'orders', orderId);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(orderRef);
+        if (!snap.exists()) {
+          throw new Error('Order not found');
+        }
+        if (snap.data().status !== expectedStatus) {
+          throw new Error('Order was changed by someone else, refresh');
+        }
+        tx.update(orderRef, {
+          status: targetStatus,
+          updatedAt: serverTimestamp(),
+          statusHistory: arrayUnion({
+            status: targetStatus,
+            at: new Date().toISOString(),
+            by: currentUser?.email || 'admin'
+          })
+        });
+      });
+      setSelectedAdminOrder((prev: any) => (prev && prev.id === orderId ? { ...prev, status: targetStatus } : prev));
+      setOlderOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status: targetStatus } : o)));
+      setSearchedOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status: targetStatus } : o)));
+      setDeliverConfirmOpen(false);
+      setSuccessPopup(`Status updated to "${targetStatus}"`);
+    } catch (err: any) {
+      setDeliverConfirmOpen(false);
+      setGlobalError(
+        err?.message === 'Order was changed by someone else, refresh'
+          ? err.message
+          : 'Failed to update status'
+      );
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
   useEffect(() => {
     setFetchingProducts(true);
     setGlobalError(null);
@@ -958,21 +1003,11 @@ const AdminManageOrders = () => {
                                     setCancelModalOpen(true);
                                     return;
                                   }
-                                  try {
-                                    const updateData: any = { 
-                                      status,
-                                      updatedAt: serverTimestamp(),
-                                      statusHistory: arrayUnion({
-                                        status,
-                                        at: new Date().toISOString(),
-                                        by: currentUser?.email || 'admin'
-                                      })
-                                    };
-                                    await updateDoc(doc(db, 'orders', selectedAdminOrder.id), updateData);
-                                    setSuccessPopup(`Status updated to "${status}"`);
-                                  } catch {
-                                    setGlobalError('Failed to update status');
+                                  if (status === 'Delivered Successfully') {
+                                    setDeliverConfirmOpen(true);
+                                    return;
                                   }
+                                  await executeStatusTransition(status);
                                 }}
                                 className={`block w-full text-left px-3 md:px-4 py-2 text-[10px] md:text-sm transition-colors text-charcoal/80 hover:bg-cream/50 cursor-pointer ${
                                   status === 'Cancelled' ? 'text-red-600 hover:bg-red-50 font-medium' : ''
@@ -1118,6 +1153,37 @@ const AdminManageOrders = () => {
         </div>
       )}
     
+      {/* DELIVERED CONFIRMATION MODAL */}
+      {deliverConfirmOpen && selectedAdminOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
+            <h3 className="font-serif text-xl text-charcoal mb-2">Mark Order #{selectedAdminOrder.orderId} as Delivered?</h3>
+            <p className="text-xs md:text-sm text-charcoal/70 mb-6">
+              This can&apos;t be undone. Please confirm that this order has been delivered to the customer.
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => setDeliverConfirmOpen(false)}
+                className="px-4 py-2 rounded text-xs md:text-sm border border-charcoal/20 hover:bg-charcoal/5 transition-colors font-medium text-charcoal"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => executeStatusTransition('Delivered Successfully')}
+                className="bg-[#C4A47C] hover:bg-[#A98C68] disabled:opacity-50 text-white px-5 py-2 rounded text-xs md:text-sm font-medium transition-colors flex items-center gap-2 shadow-sm"
+              >
+                {updatingStatus && <Loader2 size={14} className="animate-spin" />}
+                Confirm Delivered
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* CANCEL CONFIRMATION MODAL */}
       {cancelModalOpen && selectedAdminOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
