@@ -28,6 +28,20 @@ const Refunds = () => {
             Please connect with us directly through WhatsApp at <strong>+91 63742 92001</strong> with your order details and the proof of damage. Our team will review your case directly on WhatsApp and assist you with a resolution.
           </div>
         </div>
+
+        <div className="flex flex-col gap-3">
+          <div className="text-lg md:text-xl font-serif text-charcoal">4. Order Cancellation</div>
+          <div className="text-[13px] md:text-base text-charcoal/70 leading-relaxed font-light">
+            Orders can be cancelled before dispatch by contacting us directly on WhatsApp at <strong>+91 63742 92001</strong> with your order details. Once dispatched, orders cannot be cancelled.
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <div className="text-lg md:text-xl font-serif text-charcoal">5. Failed Payments</div>
+          <div className="text-[13px] md:text-base text-charcoal/70 leading-relaxed font-light">
+            If money is debited from your account during checkout but your order is not confirmed, the amount is automatically refunded by your bank or Razorpay within 5–7 working days. If you need any help, please contact us on WhatsApp with your Razorpay Payment ID.
+          </div>
+        </div>
       </div>
     </div>
   );
