@@ -77,6 +77,9 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: `Product '${docId}' no longer exists` });
       }
       const prodData = prodSnap.data();
+      if (prodData.archived === true) {
+        return res.status(400).json({ error: `Product '${prodData.name || docId}' is no longer available` });
+      }
       const stock = Number(prodData.stock) || 0;
       if (stock < totalQty) {
         return res.status(400).json({

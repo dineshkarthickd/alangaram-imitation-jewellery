@@ -47,7 +47,7 @@ const ProductDetail = () => {
         const docRef = doc(db, 'products', id!);
         const docSnap = await getDoc(docRef);
         
-        if (docSnap.exists()) {
+        if (docSnap.exists() && !docSnap.data()?.archived) {
           const data = { id: docSnap.id, ...docSnap.data() } as any;
           setProduct(data);
           setSelectedImage(data.images[0]);
@@ -58,9 +58,14 @@ const ProductDetail = () => {
           }
 
           // Fetch related products
-          const qRel = query(collection(db, 'products'), where('category', '==', data.category), limit(5));
+          const qRel = query(collection(db, 'products'), where('category', '==', data.category), limit(8));
           const relSnap = await getDocs(qRel);
-          setRelatedProducts(relSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.id !== data.id).slice(0, 4));
+          setRelatedProducts(
+            relSnap.docs
+              .map(d => ({ id: d.id, ...d.data() }))
+              .filter((p: any) => p.id !== data.id && !p.archived)
+              .slice(0, 4)
+          );
             
           // Fetch reviews (excluding hidden reviews)
           const revSnap = await getDocs(collection(db, 'products', id!, 'reviews'));

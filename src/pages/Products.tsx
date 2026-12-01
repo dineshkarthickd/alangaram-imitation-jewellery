@@ -29,7 +29,9 @@ const Products = () => {
       try {
         const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'));
         const snap = await getDocs(q);
-        const liveProducts = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const liveProducts = snap.docs
+          .map(doc => ({ id: doc.id, ...doc.data() }))
+          .filter((p: any) => !p.archived);
         setProducts(liveProducts);
       } catch (error) {
         console.error("Failed to fetch products", error);

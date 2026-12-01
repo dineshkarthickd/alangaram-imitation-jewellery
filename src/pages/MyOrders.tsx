@@ -109,9 +109,14 @@ const MyOrders = () => {
 
     const fetchRecommendations = async () => {
       try {
-        const q = query(collection(db, 'products'), limit(4));
+        const q = query(collection(db, 'products'), limit(8));
         const snap = await getDocs(q);
-        setRecommendedProducts(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        setRecommendedProducts(
+          snap.docs
+            .map(doc => ({ id: doc.id, ...doc.data() }))
+            .filter((p: any) => !p.archived)
+            .slice(0, 4)
+        );
       } catch (err) {
         console.error("Error fetching recommendations", err);
       }

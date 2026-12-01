@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { collection, query, orderBy, getDocs, doc, deleteDoc } from 'firebase/firestore';
+import { collection, query, orderBy, getDocs, doc, deleteDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../config/firebase';
-import { AlertTriangle, Loader2, PackageOpen, ArrowLeft, Edit2, Trash2, Search, ChevronDown } from 'lucide-react';
+import { AlertTriangle, Loader2, PackageOpen, ArrowLeft, Edit2, Trash2, Search, ChevronDown, Archive } from 'lucide-react';
 
 interface AdminManageInventoryProps {
   onEditProduct: (product: any) => void;
@@ -19,7 +19,13 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
   
   const [selectedAdminProduct, setSelectedAdminProduct] = useState<any>(null);
   
-  const [deleteConfirm, setDeleteConfirm] = useState<{ id: string, name: string } | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    id: string;
+    name: string;
+    archived?: boolean;
+    checking?: boolean;
+    hasOpenOrders?: boolean;
+  } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
@@ -48,12 +54,45 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
-  const requestProductDelete = (productId: string, productName: string) => {
-    setDeleteConfirm({ id: productId, name: productName });
+  const requestProductDelete = async (productId: string, productName: string, isArchived?: boolean) => {
+    setDeleteConfirm({ id: productId, name: productName, archived: isArchived, checking: true, hasOpenOrders: false });
+    try {
+      const openOrdersQ = query(
+        collection(db, 'orders'),
+        where('status', 'in', ['Pending Payment', 'Order Confirmed', 'Shipping', 'Ready to Deliver'])
+      );
+      const snap = await getDocs(openOrdersQ);
+      const hasOpenOrders = snap.docs.some(d => {
+        const items = Array.isArray(d.data().items) ? d.data().items : [];
+        return items.some((item: any) => String(item.productId ?? item.id) === String(productId));
+      });
+      setDeleteConfirm(prev => prev && prev.id === productId ? { ...prev, checking: false, hasOpenOrders } : prev);
+    } catch (err) {
+      console.error('Error checking open orders before product removal:', err);
+      setDeleteConfirm(prev => prev && prev.id === productId ? { ...prev, checking: false } : prev);
+    }
+  };
+
+  const executeArchive = async () => {
+    if (!deleteConfirm || deleteConfirm.hasOpenOrders) return;
+    setGlobalError(null);
+    setIsDeleting(true);
+    try {
+      await updateDoc(doc(db, 'products', deleteConfirm.id), { archived: true });
+      setProductsList(prev => prev.map(p => p.id === deleteConfirm.id ? { ...p, archived: true } : p));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error('Error archiving product:', error);
+      setGlobalError('Failed to archive product.');
+      scrollToTop();
+      setDeleteConfirm(null);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const executeDelete = async () => {
-    if (!deleteConfirm) return;
+    if (!deleteConfirm || deleteConfirm.hasOpenOrders) return;
     setGlobalError(null);
     setIsDeleting(true);
 
@@ -248,12 +287,12 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                     </button>
                     <button 
                       onClick={() => {
-                        requestProductDelete(selectedAdminProduct.id, selectedAdminProduct.name);
+                        requestProductDelete(selectedAdminProduct.id, selectedAdminProduct.name, selectedAdminProduct.archived);
                         setSelectedAdminProduct(null);
                       }}
                       className="flex-1 flex items-center justify-center gap-2 bg-white border border-red-200 text-red-600 py-2 md:py-2.5 rounded-md hover:bg-red-50 hover:border-red-300 transition-colors font-medium text-[10px] md:text-sm"
                     >
-                      <Trash2 size={16} className="block" /> Delete Product
+                      <Trash2 size={16} className="block" /> Remove Product
                     </button>
                   </div>
                 </div>
@@ -278,7 +317,14 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                       <img src={product.images[0]} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                     </div>
                     <div className="flex flex-col justify-center min-w-0">
-                      <h3 className="font-medium text-charcoal text-[12px] md:text-base leading-snug line-clamp-2 pr-4">{product.name}</h3>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-medium text-charcoal text-[12px] md:text-base leading-snug line-clamp-2">{product.name}</h3>
+                        {product.archived && (
+                          <span className="bg-gray-100 text-gray-600 border border-gray-200 text-[9px] md:text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded">
+                            Archived
+                          </span>
+                        )}
+                      </div>
                       <p className="text-charcoal/50 text-[10px] md:text-xs mt-1.5 font-mono">ID: {product.productId}</p>
                     </div>
                   </div>
@@ -308,35 +354,68 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
         </div>
       )}
 
-      {/* --- CUSTOM DELETE CONFIRMATION MODAL --- */}
+      {/* --- ARCHIVE / DELETE CONFIRMATION MODAL --- */}
       {deleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-scale-in">
-            <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mb-4 text-red-600">
-              <AlertTriangle size={24} />
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl animate-scale-in">
+            <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mb-4 text-amber-700">
+              {deleteConfirm.hasOpenOrders ? <AlertTriangle size={24} className="text-red-600" /> : <Archive size={24} />}
             </div>
             <h3 className="text-xl font-serif text-charcoal mb-2">
-              Delete Product
+              Remove Product
             </h3>
-            <p className="text-[10px] md:text-sm text-charcoal/60 mb-6 leading-relaxed">
-              Are you sure you want to permanently delete <span className="font-semibold text-charcoal">"{deleteConfirm.name}"</span>? This action cannot be undone.
-            </p>
-            <div className="flex gap-3 w-full min-w-0">
-              <button 
-                onClick={() => setDeleteConfirm(null)}
-                disabled={isDeleting}
-                className="flex-1 py-2 md:py-3 text-[10px] md:text-sm font-medium text-charcoal bg-charcoal/5 hover:bg-charcoal/10 rounded-xl transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={executeDelete}
-                disabled={isDeleting}
-                className="flex-1 py-2 md:py-3 text-[10px] md:text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
-              >
-                {isDeleting ? <Loader2 size={16} className="animate-spin" /> : 'Yes, Delete'}
-              </button>
-            </div>
+
+            {deleteConfirm.checking ? (
+              <div className="flex items-center gap-3 py-6 text-charcoal/60 text-xs md:text-sm">
+                <Loader2 size={18} className="animate-spin text-[#C4A47C]" />
+                <span>Checking for open orders...</span>
+              </div>
+            ) : deleteConfirm.hasOpenOrders ? (
+              <>
+                <p className="text-xs md:text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 mb-6 font-medium">
+                  This product has open orders
+                </p>
+                <button
+                  onClick={() => setDeleteConfirm(null)}
+                  className="w-full py-2.5 md:py-3 text-xs md:text-sm font-medium text-charcoal bg-charcoal/5 hover:bg-charcoal/10 rounded-xl transition-colors"
+                >
+                  Close
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-[11px] md:text-sm text-charcoal/70 mb-6 leading-relaxed">
+                  Archive <span className="font-semibold text-charcoal">"{deleteConfirm.name}"</span> to hide it from the storefront while keeping order history intact, or permanently delete it.
+                </p>
+                <div className="flex flex-col gap-2.5 w-full min-w-0">
+                  <div className="flex gap-3 w-full min-w-0">
+                    <button 
+                      onClick={() => setDeleteConfirm(null)}
+                      disabled={isDeleting}
+                      className="flex-1 py-2.5 md:py-3 text-xs md:text-sm font-medium text-charcoal bg-charcoal/5 hover:bg-charcoal/10 rounded-xl transition-colors disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    {!deleteConfirm.archived && (
+                      <button 
+                        onClick={executeArchive}
+                        disabled={isDeleting}
+                        className="flex-1 py-2.5 md:py-3 text-xs md:text-sm font-medium text-white bg-[#C4A47C] hover:bg-[#A98C68] rounded-xl transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
+                      >
+                        {isDeleting ? <Loader2 size={16} className="animate-spin" /> : 'Archive'}
+                      </button>
+                    )}
+                  </div>
+                  <button 
+                    onClick={executeDelete}
+                    disabled={isDeleting}
+                    className="w-full py-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-200 rounded-xl transition-colors flex justify-center items-center gap-2 disabled:opacity-50"
+                  >
+                    {isDeleting ? <Loader2 size={14} className="animate-spin" /> : 'Delete permanently'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
