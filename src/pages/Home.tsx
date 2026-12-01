@@ -38,11 +38,12 @@ const Home = () => {
     setLoadingFeatured(true);
     setLoadError(false);
     try {
-      const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'), limit(10));
+      const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'), limit(20));
       const snap = await getDocs(q);
       const loaded = snap.docs
         .map(doc => ({ id: doc.id, ...doc.data() }))
-        .filter((p: any) => !p.archived);
+        .filter((p: any) => !p.archived)
+        .slice(0, 10);
       setFeaturedProducts(loaded);
     } catch (error) {
       console.error("Failed to fetch featured products:", error);
