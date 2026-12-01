@@ -15,18 +15,29 @@ export default async function handler(req, res) {
   try {
     const { customBotToken, customChatId } = req.body || {};
 
-    let botToken = customBotToken?.trim() || process.env.TELEGRAM_BOT_TOKEN;
-    let chatId = customChatId?.trim() || process.env.TELEGRAM_CHAT_ID;
+    const cleanStr = (val) => (typeof val === 'string' ? val.trim() : '');
+    const customToken = cleanStr(customBotToken);
+    const customChat = cleanStr(customChatId);
 
-    // Check dynamic Firestore settings if no direct override passed
-    if (!customBotToken || !customChatId) {
+    let botToken = '';
+    let chatId = '';
+
+    if (customToken || customChat) {
+      botToken = customToken;
+      chatId = customChat;
+    } else {
+      botToken = cleanStr(process.env.TELEGRAM_BOT_TOKEN);
+      chatId = cleanStr(process.env.TELEGRAM_CHAT_ID);
+
       if (adminDb) {
         try {
           const telegramSnap = await adminDb.collection('settings').doc('telegram').get();
           if (telegramSnap.exists) {
             const data = telegramSnap.data();
-            if (data?.botToken && data.botToken.trim()) botToken = data.botToken.trim();
-            if (data?.chatId && data.chatId.trim()) chatId = data.chatId.trim();
+            const dbToken = cleanStr(data?.botToken);
+            const dbChat = cleanStr(data?.chatId);
+            if (dbToken) botToken = dbToken;
+            if (dbChat) chatId = dbChat;
           }
         } catch (dbErr) {
           console.warn("Could not read dynamic telegram settings, using env fallback:", dbErr.message);

@@ -132,7 +132,7 @@ const AdminStoreSettings = () => {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setTestTelegramResult({ success: true, message: 'Test alert sent! Check your Telegram app.' });
+        setTestTelegramResult({ success: true, message: 'Test sent. Click Save to keep these settings' });
       } else {
         setTestTelegramResult({ success: false, message: data.error || 'Failed to send test alert. Check token and chat ID.' });
       }
