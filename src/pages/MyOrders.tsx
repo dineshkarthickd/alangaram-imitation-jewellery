@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import { collection, query, where, getDocs, limit, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, ArrowLeft, Copy, Star, ChevronDown, Check, X, UserCircle } from 'lucide-react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { parsePrice, formatPrice } from '../utils/price';
 import { hasUserReviewedProduct } from '../utils/reviews';
 
@@ -52,6 +52,8 @@ const MyOrders = () => {
   const { currentUser } = useAuth();
   const { addToCart } = useCart();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const orderQueryParam = searchParams.get('order');
   const [orders, setOrders] = useState<any[]>([]);
   const [recommendedProducts, setRecommendedProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -147,8 +149,7 @@ const MyOrders = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleOpenDetails = async (item: any) => {
-    setSelectedItem(item);
+  const loadReviewStatus = useCallback(async (item: any) => {
     setShowDelivery(true);
     setShowPrice(true);
     setReviewSubmitted(false);
@@ -156,7 +157,7 @@ const MyOrders = () => {
     setReviewRating(5);
     setAlreadyReviewed(false);
 
-    if (currentUser && item.orderStatus === 'Delivered Successfully') {
+    if (currentUser && item?.orderStatus === 'Delivered Successfully') {
       const prodId = String(item.productId || item.id);
       setCheckingReview(true);
       try {
@@ -170,7 +171,58 @@ const MyOrders = () => {
         setCheckingReview(false);
       }
     }
+  }, [currentUser]);
+
+  const handleOpenDetails = (item: any) => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setSearchParams({ order: item.uniqueKey });
+    setSelectedItem(item);
+    loadReviewStatus(item);
   };
+
+  // Flatten orders into a list of items for the minimal view
+  const allOrderItems = useMemo(
+    () =>
+      orders.flatMap(order =>
+        order.items?.map((item: any, index: number) => {
+          const orderDateObj = order.createdAt?.toDate ? order.createdAt.toDate() : new Date();
+          return {
+            ...item,
+            uniqueKey: `${order.id}-${index}`,
+            orderId: order.orderId,
+            orderDateStr: orderDateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+            fullDateStr: orderDateObj.toLocaleDateString(),
+            orderStatus: order.status || 'Order Confirmed',
+            customerInfo: order.customerInfo,
+            originalOrder: order
+          };
+        }) || []
+      ),
+    [orders]
+  );
+
+  // Sync selectedItem with ?order= query parameter so browser Back returns to list
+  useEffect(() => {
+    if (!orderQueryParam) {
+      setSelectedItem(null);
+      return;
+    }
+    if (allOrderItems.length > 0) {
+      const matched = allOrderItems.find(
+        (item: any) =>
+          item.uniqueKey === orderQueryParam ||
+          item.orderId === orderQueryParam ||
+          item.originalOrder?.id === orderQueryParam
+      );
+      if (matched) {
+        setSelectedItem((prev: any) => {
+          if (prev?.uniqueKey === matched.uniqueKey) return prev;
+          loadReviewStatus(matched);
+          return matched;
+        });
+      }
+    }
+  }, [orderQueryParam, allOrderItems, loadReviewStatus]);
 
   const handleSubmitReview = async () => {
     if (!currentUser || !selectedItem || !reviewText.trim()) return;
@@ -203,30 +255,13 @@ const MyOrders = () => {
     );
   }
 
-  // Flatten orders into a list of items for the minimal view
-  const allOrderItems = orders.flatMap(order => 
-    order.items?.map((item: any, index: number) => {
-      const orderDateObj = order.createdAt?.toDate ? order.createdAt.toDate() : new Date();
-      return {
-        ...item,
-        uniqueKey: `${order.id}-${index}`,
-        orderId: order.orderId,
-        orderDateStr: orderDateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-        fullDateStr: orderDateObj.toLocaleDateString(),
-        orderStatus: order.status || 'Order Confirmed',
-        customerInfo: order.customerInfo,
-        originalOrder: order
-      };
-    }) || []
-  );
-
   // === DETAIL VIEW ===
   if (selectedItem) {
     return (
       <div key="detail-view" className="pt-24 md:pt-35 pb-16 md:pb-24 px-4 md:px-12 w-full max-w-[100vw] md:max-w-[1000px] mx-auto animate-page-fade min-h-[70vh] min-w-0 overflow-x-hidden">
         {/* Header */}
         <div className="flex items-center justify-between mb-6 md:mb-8">
-          <button onClick={() => setSelectedItem(null)} className="flex items-center gap-2 md:gap-3 text-charcoal font-medium hover:opacity-70 transition-opacity text-base md:text-lg">
+          <button onClick={() => setSearchParams({})} className="flex items-center gap-2 md:gap-3 text-charcoal font-medium hover:opacity-70 transition-opacity text-base md:text-lg">
             <ArrowLeft size={20} className="md:w-[24px] md:h-[24px]" /> Order Details
           </button>
         </div>
@@ -395,7 +430,7 @@ const MyOrders = () => {
                     </div>
 
                     <div className="flex justify-between font-bold text-charcoal text-[13px] md:text-base">
-                      <span>Order Total</span>
+                      <span>Full order total</span>
                       <span>₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</span>
                     </div>
                     
@@ -647,7 +682,7 @@ const MyOrders = () => {
                   <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[220px] flex-shrink-0 border-t md:border-t-0 border-charcoal/10 pt-3 md:pt-0 mt-2 md:mt-0 min-w-0">
                     <div className="flex flex-col items-start md:items-end mb-0 md:mb-2">
                       <p className="font-semibold text-charcoal text-[13px] md:text-sm">₹ {lineTotal.toLocaleString('en-IN')}</p>
-                      <p className="text-[10px] md:text-xs text-charcoal/50">Order Total: ₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</p>
+                      <p className="text-[10px] md:text-xs text-charcoal/50">Full order total: ₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</p>
                     </div>
                     <div className="text-right flex flex-col items-end min-w-0">
                       {item.originalOrder?.trackingId && !isFailedOrCancelled && !isUncompleted && (
