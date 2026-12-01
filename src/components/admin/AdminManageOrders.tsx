@@ -20,19 +20,52 @@ const formatOrderDateIST = (ts: any): string => {
   }
   return isNaN(date.getTime())
     ? 'N/A'
-    : date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    : date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
+};
+
+const fetchProductSkus = async (items: any[]): Promise<Record<string, string>> => {
+  const uniqueIds = Array.from(
+    new Set((items || []).map(item => String(item.productId ?? item.id)).filter(Boolean))
+  );
+  const skuMap: Record<string, string> = {};
+  await Promise.all(
+    uniqueIds.map(async (docId) => {
+      try {
+        const productSnap = await getDoc(doc(db, 'products', docId));
+        if (productSnap.exists() && productSnap.data().productId) {
+          skuMap[docId] = String(productSnap.data().productId);
+        }
+      } catch {
+        console.error('Failed to fetch product ID for', docId);
+      }
+    })
+  );
+  return skuMap;
 };
 
 const AdminManageOrders = () => {
   const { currentUser } = useAuth();
   const [adminOrders, setAdminOrders] = useState<any[]>([]);
   const [selectedAdminOrder, setSelectedAdminOrder] = useState<any>(null);
+  const [resolvedSkus, setResolvedSkus] = useState<Record<string, string>>({});
   const [fetchingProducts, setFetchingProducts] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
   const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('Paid only');
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedAdminOrder?.items?.length) {
+      setResolvedSkus({});
+      return;
+    }
+    fetchProductSkus(selectedAdminOrder.items).then(skuMap => {
+      if (active) setResolvedSkus(skuMap);
+    });
+    return () => { active = false; };
+  }, [selectedAdminOrder]);
   const [successPopup, setSuccessPopup] = useState<string | null>(null);
   const [showManualPayForm, setShowManualPayForm] = useState(false);
   const [manualPaymentId, setManualPaymentId] = useState('');
@@ -201,18 +234,11 @@ const AdminManageOrders = () => {
       currentY += 10;
 
       // Fetch the actual custom Product IDs from the products collection
-      const enrichedItems = await Promise.all((order.items || []).map(async (item: any) => {
-        let realSku = item.productId || item.id;
-        try {
-          const productSnap = await getDoc(doc(db, 'products', String(item.productId ?? item.id)));
-          if (productSnap.exists() && productSnap.data().productId) {
-            realSku = productSnap.data().productId;
-          }
-        } catch {
-          console.error('Failed to fetch product ID for', item.id);
-        }
-        return { ...item, realSku };
-      }));
+      const skuMap = await fetchProductSkus(order.items || []);
+      const enrichedItems = (order.items || []).map((item: any) => {
+        const docId = String(item.productId ?? item.id);
+        return { ...item, realSku: skuMap[docId] || item.productId || item.id };
+      });
 
       // Table for Items
       const tableData = enrichedItems.map((item: any, index: number) => {
@@ -877,7 +903,9 @@ const AdminManageOrders = () => {
                         {item.size && (
                           <p className="text-[10px] md:text-xs text-[#C4A47C] font-semibold">Size: {item.size}</p>
                         )}
-                        <p className="text-[10px] md:text-xs text-charcoal/60 truncate">ID: {item.productId ?? item.id}</p>
+                        <p className="text-[10px] md:text-xs text-charcoal/60 truncate">
+                          ID: {resolvedSkus[String(item.productId ?? item.id)] || item.productId || item.id}
+                        </p>
                         <p className="text-[10px] md:text-xs text-charcoal/80 mt-1">Qty: {item.quantity} × {item.price}</p>
                       </div>
                     </div>
