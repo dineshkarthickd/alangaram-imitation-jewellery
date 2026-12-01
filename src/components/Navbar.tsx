@@ -4,6 +4,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
+import { lockScroll, unlockScroll } from '../utils/scrollLock';
 
 interface NavbarProps {
   onMobileMenuOpenChange?: (open: boolean) => void;
@@ -73,13 +74,12 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isMobileMenuOpen]);
 
-  // Prevent scrolling when mobile menu is open without clearing Preloader's lock on initial mount
+  // Prevent scrolling when mobile menu is open using ref-counted html scroll lock
   useEffect(() => {
     if (!isMobileMenuOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockScroll();
     return () => {
-      document.body.style.overflow = prevOverflow || 'unset';
+      unlockScroll();
     };
   }, [isMobileMenuOpen]);
 

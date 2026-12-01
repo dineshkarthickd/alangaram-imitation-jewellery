@@ -8,6 +8,7 @@ import {
 import type { User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../config/firebase';
+import { lockScroll, unlockScroll } from '../utils/scrollLock';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -85,6 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     if (!isWelcomeMounted || !isWelcomeVisible) return;
+    lockScroll();
     welcomeButtonRef.current?.focus();
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -92,7 +94,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      unlockScroll();
+    };
   }, [isWelcomeMounted, isWelcomeVisible, closeWelcome]);
 
   const signOut = async () => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, useNavigationType } from 'react-router-dom';
 import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
+import { setLenisInstance } from './utils/scrollLock';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import WhatsAppButton from './components/WhatsAppButton';
@@ -108,6 +109,7 @@ function App() {
       gestureOrientation: 'vertical',
       smoothWheel: true,
     });
+    setLenisInstance(lenis);
 
     let rafId: number;
     function raf(time: number) {
@@ -117,6 +119,7 @@ function App() {
     rafId = requestAnimationFrame(raf);
     return () => {
       cancelAnimationFrame(rafId);
+      setLenisInstance(null);
       lenis.destroy();
     };
   }, []);

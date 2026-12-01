@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { lockScroll, unlockScroll } from '../utils/scrollLock';
 
 const Preloader = () => {
   const [isLoading, setIsLoading] = useState(true);
@@ -6,7 +7,14 @@ const Preloader = () => {
 
   useEffect(() => {
     // Lock scrolling while the preloader is on screen
-    document.body.style.overflow = 'hidden';
+    lockScroll();
+    let unlocked = false;
+    const release = () => {
+      if (!unlocked) {
+        unlocked = true;
+        unlockScroll();
+      }
+    };
     
     // Start the curtain rising animation after 2.5 seconds
     const animTimer = setTimeout(() => {
@@ -16,13 +24,13 @@ const Preloader = () => {
     // Completely remove the component from the DOM after 3.5 seconds
     const removeTimer = setTimeout(() => {
       setIsLoading(false);
-      document.body.style.overflow = 'unset';
+      release();
     }, 3500);
 
     return () => {
       clearTimeout(animTimer);
       clearTimeout(removeTimer);
-      document.body.style.overflow = 'unset';
+      release();
     };
   }, []);
 
