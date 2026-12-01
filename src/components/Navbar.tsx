@@ -88,7 +88,7 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
       <nav 
         className={`fixed z-40 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] left-1/2 -translate-x-1/2 rounded-[2rem] border ${
           isScrolled 
-            ? 'top-2 md:top-4 bg-cream/95 backdrop-blur-md border-charcoal/10 shadow-lg py-1 md:py-2 w-[92%] max-w-[800px]' 
+            ? 'top-2 md:top-4 bg-cream/95 backdrop-blur-md border-charcoal/10 shadow-lg py-1 md:py-2 w-[92%] max-w-[1100px]' 
             : 'top-4 md:top-8 bg-white/30 backdrop-blur-lg border-white/40 shadow-[0_8px_30px_rgb(0,0,0,0.05)] py-1.5 md:py-2.5 w-[95%] max-w-[1400px]'
         }`}
       >
@@ -154,14 +154,11 @@ const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
                   My Orders
                 </Link>
               )}
-              <Link to="/contact" className="hover:opacity-70 transition-opacity whitespace-nowrap">
-                Contact
-              </Link>
             </div>
 
           {/* CENTER: THE ROYAL LOGO */}
           <div className="flex-[2] md:flex-1 flex justify-center">
-            <Link to="/" className="flex items-center gap-2 md:gap-3">
+            <Link to="/" className="flex items-center gap-2 md:gap-3 shrink-0 whitespace-nowrap">
               <img 
                 src="/Mock-Images/logo.webp" 
                 alt="Alangaram Logo" 
