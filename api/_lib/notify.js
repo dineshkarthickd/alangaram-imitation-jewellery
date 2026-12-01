@@ -5,7 +5,7 @@ import { escapeHtml, escapeTelegramHtml } from './escape.js';
 export async function sendOrderEmail(order) {
   if (!order) return;
   const cInfo = order.customerInfo || {};
-  const customerEmail = cInfo.email;
+  const customerEmail = order.accountEmail || cInfo.email;
   if (!customerEmail) {
     console.warn('sendOrderEmail: Customer email missing on order', order.orderId);
     return;

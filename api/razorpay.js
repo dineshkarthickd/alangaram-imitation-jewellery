@@ -167,6 +167,7 @@ export default async function handler(req, res) {
         totalAmount: totalAmount,
         shippingCost: shippingCost,
         items: repricedItems,
+        ...(decoded.email ? { accountEmail: decoded.email } : {}),
         amountVerifiedAt: FieldValue.serverTimestamp()
       });
 
@@ -209,6 +210,7 @@ export default async function handler(req, res) {
       totalAmount: totalAmount,
       shippingCost: shippingCost,
       items: repricedItems,
+      ...(decoded.email ? { accountEmail: decoded.email } : {}),
       amountVerifiedAt: FieldValue.serverTimestamp()
     });
 
