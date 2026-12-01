@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, useNavigationType } from 'react-router-dom';
 import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
@@ -88,6 +88,8 @@ const PageTransition = ({ children }: { children: React.ReactNode }) => {
 };
 
 function App() {
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
   // Initialize Smooth Scrolling globally
   useEffect(() => {
     const isMobile = window.innerWidth <= 768 || window.matchMedia("(pointer: coarse)").matches;
@@ -135,7 +137,7 @@ function App() {
               </div>
 
               <div className="relative z-10 w-full min-w-0 flex flex-col flex-grow">
-                <Navbar />
+                <Navbar onMobileMenuOpenChange={setIsMobileMenuOpen} />
 
                 <main className="flex-grow w-full min-w-0 flex flex-col">
                   <PageTransition>
@@ -159,7 +161,7 @@ function App() {
                 </main>
 
                 <Footer />
-                <WhatsAppButton />
+                <WhatsAppButton hideOnMobile={isMobileMenuOpen} />
               </div>
             </div>
           </Router>

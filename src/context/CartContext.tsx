@@ -283,7 +283,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <CartContext.Provider value={{ cartItems, addToCart, removeFromCart, updateQuantity, updateItemPrice, clearCart, cartCount, cartTotal }}>
       {children}
       {stockNotification && (
-        <div className="fixed bottom-6 right-6 z-[9999] bg-[#36322E] text-[#FAF8F5] text-xs md:text-sm px-4 py-3 rounded-lg shadow-2xl border border-[#C4A47C]/40 animate-fade-in flex items-center gap-2.5">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 md:bottom-24 md:right-8 z-[9999] bg-[#36322E] text-[#FAF8F5] text-xs md:text-sm px-4 py-3 rounded-lg shadow-2xl border border-[#C4A47C]/40 animate-fade-in flex items-center gap-2.5">
           <AlertCircle size={16} className="text-[#C4A47C] shrink-0" />
           <span>{stockNotification}</span>
         </div>

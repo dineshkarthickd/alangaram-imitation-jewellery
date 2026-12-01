@@ -5,9 +5,17 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
 
-const Navbar = () => {
+interface NavbarProps {
+  onMobileMenuOpenChange?: (open: boolean) => void;
+}
+
+const Navbar = ({ onMobileMenuOpenChange }: NavbarProps) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    onMobileMenuOpenChange?.(isMobileMenuOpen);
+  }, [isMobileMenuOpen, onMobileMenuOpenChange]);
   const [isProductsMenuOpen, setIsProductsMenuOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
   const { cartCount } = useCart();
