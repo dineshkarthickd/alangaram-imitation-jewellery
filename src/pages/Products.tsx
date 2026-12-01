@@ -99,31 +99,31 @@ const Products = () => {
         <div className="flex flex-wrap justify-center gap-2 md:gap-6 px-1 md:px-0">
           <button 
             onClick={() => handleCategoryChange('all')}
-            className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[9px] md:text-[13px] uppercase ${activeCategory === 'all' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
+            className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[11px] md:text-[13px] uppercase ${activeCategory === 'all' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
           >
             All Pieces
           </button>
           <button 
             onClick={() => handleCategoryChange('forming')}
-            className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[9px] md:text-[13px] uppercase ${activeCategory === 'forming' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
+            className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[11px] md:text-[13px] uppercase ${activeCategory === 'forming' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
           >
             Forming Jewellery
           </button>
           <button 
             onClick={() => handleCategoryChange('imitation')}
-            className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[9px] md:text-[13px] uppercase ${activeCategory === 'imitation' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
+            className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[11px] md:text-[13px] uppercase ${activeCategory === 'imitation' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
           >
             Imitation Jewellery
           </button>
                       <button 
               onClick={() => handleCategoryChange('Gold Plating')}
-              className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[9px] md:text-[13px] uppercase ${activeCategory === 'Gold Plating' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
+              className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[11px] md:text-[13px] uppercase ${activeCategory === 'Gold Plating' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
             >
               Gold Plating Jewellery
             </button>
 <button 
             onClick={() => handleCategoryChange('combo')}
-            className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[9px] md:text-[13px] uppercase ${activeCategory === 'combo' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
+            className={`px-3 py-1.5 md:px-8 md:py-3 rounded-full transition-all duration-300 font-medium tracking-widest text-[11px] md:text-[13px] uppercase ${activeCategory === 'combo' ? 'bg-charcoal text-white shadow-md' : 'bg-white/40 text-charcoal/60 hover:bg-white hover:text-charcoal hover:shadow-sm'}`}
           >
             Combo Jewellery
           </button>
@@ -142,7 +142,7 @@ const Products = () => {
             type="button"
             aria-expanded={isSubCategoryDropdownOpen}
             onClick={() => setIsSubCategoryDropdownOpen(!isSubCategoryDropdownOpen)}
-            className={`w-full text-[10px] md:text-sm bg-white/60 backdrop-blur-md border ${isSubCategoryDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded-full px-4 py-2 md:py-2.5 outline-none cursor-pointer flex justify-between items-center transition-all hover:border-charcoal/40 shadow-sm`}
+            className={`w-full text-[11px] md:text-sm bg-white/60 backdrop-blur-md border ${isSubCategoryDropdownOpen ? 'border-[#C4A47C]' : 'border-charcoal/20'} rounded-full px-4 py-2 md:py-2.5 outline-none cursor-pointer flex justify-between items-center transition-all hover:border-charcoal/40 shadow-sm`}
           >
             <span className="text-charcoal font-medium">
               {subCategoryFilter === 'All Types' ? 'Filter by Type' : subCategoryFilter}
@@ -161,7 +161,7 @@ const Products = () => {
                     setVisibleCount(16);
                     setIsSubCategoryDropdownOpen(false);
                   }}
-                  className={`w-full text-left px-4 py-2.5 md:py-3 text-[10px] md:text-sm cursor-pointer transition-colors ${subCategoryFilter === type ? 'bg-[#C4A47C]/10 font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream'}`}
+                  className={`w-full text-left px-4 py-2.5 md:py-3 text-[11px] md:text-sm cursor-pointer transition-colors ${subCategoryFilter === type ? 'bg-[#C4A47C]/10 font-medium text-[#C4A47C]' : 'text-charcoal/80 hover:bg-cream'}`}
                 >
                   {type === 'All Types' ? 'All Types' : type}
                 </button>
@@ -280,7 +280,7 @@ const Products = () => {
                           ...(product.stock != null ? { stock: product.stock } : {})
                         });
                       }} 
-                      className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-2 md:py-3.5 text-[9px] md:text-xs shadow-md"
+                      className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-2 md:py-3.5 text-[11px] md:text-xs shadow-md"
                     >
                       ADD TO CART
                     </button>

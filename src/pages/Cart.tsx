@@ -21,7 +21,7 @@ const Cart = () => {
         </div>
         <h1 className="font-serif text-2xl md:text-4xl text-charcoal mb-3 md:mb-4">Your Cart is Empty</h1>
         <p className="text-charcoal/60 mb-6 md:mb-8 max-w-md text-center text-[12px] md:text-base">Looks like you haven't added any elegant pieces to your collection yet.</p>
-        <Link to="/products" className="btn-luxury btn-luxury-solid px-8 py-3 md:px-10 md:py-4 text-[10px] md:text-sm">
+        <Link to="/products" className="btn-luxury btn-luxury-solid px-8 py-3 md:px-10 md:py-4 text-[11px] md:text-sm">
           Explore Collections
         </Link>
       </div>
@@ -59,7 +59,7 @@ const Cart = () => {
                     </div>
                     <button 
                       onClick={() => removeFromCart(item.id)}
-                      className="text-charcoal/40 hover:text-red-500 transition-colors p-2 -mr-2 md:-mr-0 flex-shrink-0"
+                      className="text-charcoal/40 hover:text-red-500 transition-colors min-w-[40px] min-h-[40px] flex items-center justify-center -mr-2 md:-mr-0 flex-shrink-0"
                       aria-label="Remove item"
                     >
                       <Trash2 size={16} className="md:w-[18px] md:h-[18px]" />
@@ -68,18 +68,22 @@ const Cart = () => {
                   
                   {/* Quantity Controls */}
                   <div className="flex items-center gap-4 mt-3 md:mt-4">
-                    <div className="flex items-center border border-charcoal/20 rounded-full px-2 md:px-3 py-1">
+                    <div className="flex items-center border border-charcoal/20 rounded-full px-1 md:px-2">
                       <button 
+                        type="button"
                         onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                        className="text-charcoal/60 hover:text-charcoal p-1 transition-colors"
+                        aria-label="Decrease quantity"
+                        className="text-charcoal/60 hover:text-charcoal min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors"
                       >
                         <Minus size={12} className="md:w-[14px] md:h-[14px]" />
                       </button>
                       <span className="w-6 md:w-8 text-center text-xs md:text-sm font-medium text-charcoal">{item.quantity}</span>
                       <button 
+                        type="button"
                         onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                        aria-label="Increase quantity"
                         disabled={item.stock != null && item.quantity >= item.stock}
-                        className={`text-charcoal/60 hover:text-charcoal p-1 transition-colors ${item.stock != null && item.quantity >= item.stock ? 'opacity-30 cursor-not-allowed' : ''}`}
+                        className={`text-charcoal/60 hover:text-charcoal min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors ${item.stock != null && item.quantity >= item.stock ? 'opacity-30 cursor-not-allowed' : ''}`}
                         title={item.stock != null && item.quantity >= item.stock ? `Only ${item.stock} in stock` : undefined}
                       >
                         <Plus size={12} className="md:w-[14px] md:h-[14px]" />
@@ -104,7 +108,7 @@ const Cart = () => {
               </div>
               <div className="flex justify-between text-charcoal/70">
                 <span>Estimated Shipping</span>
-                <span className="text-charcoal/60 uppercase tracking-wider text-[10px] md:text-[11px] font-bold">Calculated at Checkout</span>
+                <span className="text-charcoal/60 uppercase tracking-wider text-[11px] font-bold">Calculated at Checkout</span>
               </div>
             </div>
             
@@ -128,12 +132,12 @@ const Cart = () => {
                   navigate('/checkout');
                 }
               }}
-              className="btn-luxury btn-luxury-solid w-full py-3 md:py-4 flex items-center justify-center gap-2 text-[10px] md:text-[13px]"
+              className="btn-luxury btn-luxury-solid w-full py-3 md:py-4 flex items-center justify-center gap-2 text-[11px] md:text-[13px]"
             >
               {currentUser ? 'Proceed to Checkout' : 'Sign in to Checkout'} <ArrowRight size={14} className="md:w-[16px] md:h-[16px]" />
             </button>
             
-            <p className="text-center text-[9px] md:text-[11px] text-charcoal/50 mt-4 md:mt-4 uppercase tracking-widest">
+            <p className="text-center text-[11px] text-charcoal/50 mt-4 md:mt-4 uppercase tracking-widest">
               Secure & Encrypted Checkout
             </p>
           </div>

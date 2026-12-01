@@ -122,7 +122,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
           
           {!currentUser ? (
             <div className="text-center py-2 md:py-6 flex flex-col items-center">
-              <p className="text-charcoal/60 mb-3 md:mb-6 text-[10px] md:text-sm">Join the community and share your thoughts on this beautiful piece.</p>
+              <p className="text-charcoal/60 mb-3 md:mb-6 text-[11px] md:text-sm">Join the community and share your thoughts on this beautiful piece.</p>
               <button 
                 onClick={async () => {
                   try {
@@ -133,7 +133,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
                     }
                   }
                 }}
-                className="btn-luxury w-auto px-4 md:px-6 py-2 md:py-3 text-[8px] md:text-xs flex justify-center items-center gap-2 border border-charcoal hover:bg-charcoal hover:text-white transition-colors"
+                className="btn-luxury w-auto px-4 md:px-6 py-2 md:py-3 text-[11px] md:text-xs flex justify-center items-center gap-2 border border-charcoal hover:bg-charcoal hover:text-white transition-colors"
               >
                 <svg className="w-3 h-3 md:w-4 md:h-4" viewBox="0 0 24 24">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -178,18 +178,19 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
                 )}
                 <div>
                   <p className="text-[12px] md:text-sm font-medium text-charcoal">{currentUser.displayName || 'Anonymous User'}</p>
-                  <p className="text-[10px] md:text-xs text-charcoal/50">Posting publicly</p>
+                  <p className="text-[11px] md:text-xs text-charcoal/50">Posting publicly</p>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[9px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-2">Your Rating</label>
+                <label className="block text-[11px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-2">Your Rating</label>
                 <div className="flex items-center gap-1 cursor-pointer">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
                       type="button"
                       key={star}
-                      className="p-1 transition-transform hover:scale-110 focus:outline-none"
+                      aria-label={`Rate ${star} out of 5 stars`}
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center transition-transform hover:scale-110 focus:outline-none"
                       onClick={() => setRating(star)}
                       onMouseEnter={() => setHoverRating(star)}
                       onMouseLeave={() => setHoverRating(0)}
@@ -204,7 +205,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
               </div>
 
               <div>
-                <label className="block text-[9px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-2">Your Experience</label>
+                <label className="block text-[11px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-2">Your Experience</label>
                 <textarea 
                   required
                   rows={4} 
@@ -218,7 +219,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
               <button 
                 type="submit" 
                 disabled={submitting}
-                className="btn-luxury btn-luxury-solid w-full py-2.5 md:py-3.5 flex items-center justify-center gap-2 text-[10px] md:text-sm"
+                className="btn-luxury btn-luxury-solid w-full py-2.5 md:py-3.5 flex items-center justify-center gap-2 text-[11px] md:text-sm"
               >
                 {submitting ? <><Loader2 className="animate-spin md:w-[16px] md:h-[16px]" size={14} /> Posting...</> : 'Post Review'}
               </button>
@@ -271,7 +272,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
                       )}
                       <div>
                         <p className="font-medium text-charcoal text-[12px] md:text-sm">{review.userName}</p>
-                        <p className="text-[9px] md:text-[11px] text-charcoal/40 uppercase tracking-wider mt-0.5">
+                        <p className="text-[11px] text-charcoal/40 uppercase tracking-wider mt-0.5">
                           {formatReviewDate(review.createdAt)}
                         </p>
                       </div>

@@ -288,7 +288,7 @@ const MyOrders = () => {
               <span>Order #{selectedItem.orderId}</span>
               <button onClick={() => handleCopy(selectedItem.orderId)} className="hover:text-charcoal transition-colors relative">
                 <Copy size={12} className="md:w-[14px] md:h-[14px]" />
-                {copied && <span className="absolute -top-6 left-1/2 -translate-x-1/2 bg-charcoal text-white text-[9px] md:text-[10px] px-1.5 py-0.5 md:px-2 md:py-1 rounded">Copied!</span>}
+                {copied && <span className="absolute -top-6 left-1/2 -translate-x-1/2 bg-charcoal text-white text-[11px] px-1.5 py-0.5 md:px-2 md:py-1 rounded">Copied!</span>}
               </button>
             </div>
               {/* Status Timeline */}
@@ -348,7 +348,7 @@ const MyOrders = () => {
                               <div className={`w-6 h-6 md:w-8 md:h-8 rounded-full flex items-center justify-center border-2 mb-2 transition-colors duration-500 ${isCompleted ? 'border-green-600 bg-green-600 text-white' : 'border-gray-300 bg-white text-gray-300'}`}>
                                 {isCompleted ? <Check size={14} strokeWidth={3} className="md:w-[16px] md:h-[16px]" /> : <div className="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-gray-300" />}
                               </div>
-                              <p className={`text-center text-[10px] md:text-[11px] leading-tight px-1 md:px-2 ${isCurrent ? 'font-bold text-charcoal' : (isCompleted ? 'font-medium text-charcoal' : 'font-medium text-charcoal/40')}`}>
+                              <p className={`text-center text-[11px] leading-tight px-1 md:px-2 ${isCurrent ? 'font-bold text-charcoal' : (isCompleted ? 'font-medium text-charcoal' : 'font-medium text-charcoal/40')}`}>
                                 {step}
                               </p>
                             </div>
@@ -435,7 +435,7 @@ const MyOrders = () => {
                     </div>
                     
                     {selectedItem.originalOrder?.transactionId ? (
-                      <p className="text-[10px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
+                      <p className="text-[11px] md:text-xs text-charcoal/50 mt-2 md:mt-3">
                         Paid by {selectedItem.originalOrder?.paymentMode === 'TEST' ? 'Test Mode' : 'UPI Transfer'}
                       </p>
                     ) : null}
@@ -486,18 +486,19 @@ const MyOrders = () => {
                   )}
                   <div>
                     <p className="text-[11px] md:text-sm font-medium text-charcoal">{currentUser?.displayName || 'Anonymous User'}</p>
-                    <p className="text-[9px] md:text-xs text-charcoal/50">Posting publicly</p>
+                    <p className="text-[11px] md:text-xs text-charcoal/50">Posting publicly</p>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Rating</label>
+                  <label className="block text-[11px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Rating</label>
                   <div className="flex items-center gap-1 cursor-pointer">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
                         type="button"
                         key={star}
-                        className="p-1 transition-transform hover:scale-110 focus:outline-none"
+                        aria-label={`Rate ${star} out of 5 stars`}
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center transition-transform hover:scale-110 focus:outline-none"
                         onClick={() => setReviewRating(star)}
                         onMouseEnter={() => setReviewHover(star)}
                         onMouseLeave={() => setReviewHover(0)}
@@ -512,7 +513,7 @@ const MyOrders = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Experience</label>
+                  <label className="block text-[11px] md:text-xs uppercase tracking-widest text-charcoal/60 mb-1.5 md:mb-2">Your Experience</label>
                   <textarea 
                     required
                     rows={4} 
@@ -526,7 +527,7 @@ const MyOrders = () => {
                 <button 
                   onClick={handleSubmitReview}
                   disabled={submittingReview || !reviewText.trim()}
-                  className="btn-luxury btn-luxury-solid w-full py-2.5 md:py-3.5 flex items-center justify-center gap-2 text-[10px] md:text-sm"
+                  className="btn-luxury btn-luxury-solid w-full py-2.5 md:py-3.5 flex items-center justify-center gap-2 text-[11px] md:text-sm"
                 >
                   {submittingReview ? <><Loader2 className="animate-spin" size={16} /> Posting...</> : 'Post Review'}
                 </button>
@@ -594,7 +595,7 @@ const MyOrders = () => {
                                 ...(product.stock != null ? { stock: product.stock } : {})
                               });
                             }} 
-                            className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-1.5 md:py-2 text-[9px] md:text-[10px]"
+                            className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-1.5 md:py-2 text-[11px]"
                           >
                             ADD TO CART
                           </button>
@@ -606,7 +607,7 @@ const MyOrders = () => {
                       <h3 className="font-serif text-[11px] md:text-base text-charcoal mb-0.5 md:mb-1 line-clamp-1">{product.name}</h3>
                       <div className="flex items-center gap-1.5 md:gap-2">
                         {product.hasOffer && (
-                          <span className="text-charcoal/40 text-[9px] md:text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
+                          <span className="text-charcoal/40 text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
                         )}
                         <p className="text-[#C4A47C] font-semibold text-[11px] md:text-[13px] tracking-wide">₹ {formatPrice(product.finalPrice)}</p>
                       </div>
@@ -624,7 +625,7 @@ const MyOrders = () => {
   // === LIST VIEW ===
   return (
     <div key="list-view" className="pt-24 md:pt-35 pb-16 md:pb-24 px-4 md:px-12 w-full max-w-[100vw] md:max-w-[900px] mx-auto animate-page-fade min-h-[70vh] min-w-0 overflow-x-hidden">
-      <div className="flex items-center gap-2 text-[10px] md:text-xs uppercase tracking-widest text-charcoal/40 mb-6 md:mb-8">
+      <div className="flex items-center gap-2 text-[11px] md:text-xs uppercase tracking-widest text-charcoal/40 mb-6 md:mb-8">
         <button onClick={() => navigate('/')} className="hover:text-charcoal transition-colors">Home</button>
         <ChevronRight size={10} className="md:w-[12px] md:h-[12px]" />
         <span className="text-charcoal font-medium">My Orders</span>
@@ -641,7 +642,7 @@ const MyOrders = () => {
           />
           <h2 className="font-serif text-lg md:text-xl text-charcoal mb-1.5 md:mb-2">No orders yet</h2>
           <p className="text-charcoal/60 mb-4 md:mb-6 text-[12px] md:text-base">When you place an order, it will appear here.</p>
-          <button onClick={() => navigate('/products')} className="btn-luxury btn-luxury-solid px-6 md:px-8 py-2 md:py-3 text-[10px] md:text-sm">
+          <button onClick={() => navigate('/products')} className="btn-luxury btn-luxury-solid px-6 md:px-8 py-2 md:py-3 text-[11px] md:text-sm">
             Start Shopping
           </button>
         </div>
@@ -682,15 +683,15 @@ const MyOrders = () => {
                   <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center w-full md:w-[220px] flex-shrink-0 border-t md:border-t-0 border-charcoal/10 pt-3 md:pt-0 mt-2 md:mt-0 min-w-0">
                     <div className="flex flex-col items-start md:items-end mb-0 md:mb-2">
                       <p className="font-semibold text-charcoal text-[13px] md:text-sm">₹ {lineTotal.toLocaleString('en-IN')}</p>
-                      <p className="text-[10px] md:text-xs text-charcoal/50">Full order total: ₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</p>
+                      <p className="text-[11px] md:text-xs text-charcoal/50">Full order total: ₹ {parsePrice(orderTotal).toLocaleString('en-IN')}</p>
                     </div>
                     <div className="text-right flex flex-col items-end min-w-0">
                       {item.originalOrder?.trackingId && !isFailedOrCancelled && !isUncompleted && (
-                        <div className="bg-[#fcfbf9] border border-[#e0d5c1] px-2 py-1 rounded mb-1 text-[10px] md:text-xs">
+                        <div className="bg-[#fcfbf9] border border-[#e0d5c1] px-2 py-1 rounded mb-1 text-[11px] md:text-xs">
                           <span className="text-[#C4A47C] font-semibold">Tracking:</span> {item.originalOrder.trackingId}
                         </div>
                       )}
-                      <div className="flex items-center justify-end gap-1 md:gap-1.5 text-[10px] md:text-xs font-medium">
+                      <div className="flex items-center justify-end gap-1 md:gap-1.5 text-[11px] md:text-xs font-medium">
                         {isUncompleted ? (
                           <>
                             <Clock size={14} className="text-gray-400" />
@@ -718,7 +719,7 @@ const MyOrders = () => {
                         )}
                       </div>
                       {!isFinalOrFailed && !isUncompleted && (
-                        <p className="text-[9px] md:text-[10px] text-[#C4A47C] font-semibold mt-1">
+                        <p className="text-[11px] text-[#C4A47C] font-semibold mt-1">
                           Expected Delivery: {item.customerInfo?.state === 'Tamil Nadu' ? '7–10 days' : 'depends on courier (usually 7–14 days)'}
                         </p>
                       )}
@@ -788,7 +789,7 @@ const MyOrders = () => {
                               ...(product.stock != null ? { stock: product.stock } : {})
                             });
                           }} 
-                          className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-1.5 md:py-2 text-[9px] md:text-[10px]"
+                          className="btn-luxury btn-luxury-dark w-full bg-white/90 backdrop-blur-md py-1.5 md:py-2 text-[11px]"
                         >
                           ADD TO CART
                         </button>
@@ -800,7 +801,7 @@ const MyOrders = () => {
                     <h3 className="font-serif text-[11px] md:text-base text-charcoal mb-0.5 md:mb-1 line-clamp-1">{product.name}</h3>
                     <div className="flex items-center gap-1.5 md:gap-2">
                       {product.hasOffer && (
-                        <span className="text-charcoal/40 text-[9px] md:text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
+                        <span className="text-charcoal/40 text-[11px] line-through">₹ {formatPrice(product.basePrice)}</span>
                       )}
                       <p className="text-[#C4A47C] font-semibold text-[11px] md:text-[13px] tracking-wide">₹ {formatPrice(product.finalPrice)}</p>
                     </div>

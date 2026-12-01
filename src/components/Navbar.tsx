@@ -88,8 +88,11 @@ const Navbar = () => {
           {/* MOBILE HAMBURGER BUTTON */}
           <div className="md:hidden flex-1 flex justify-start">
             <button 
+              type="button"
               onClick={() => setIsMobileMenuOpen(true)}
-              className="text-charcoal hover:opacity-70 transition-opacity p-1"
+              aria-label="Open menu"
+              aria-expanded={isMobileMenuOpen}
+              className="text-charcoal hover:opacity-70 transition-opacity min-w-[40px] min-h-[40px] flex items-center justify-center -ml-2"
             >
               <Menu size={20} strokeWidth={1.2} />
             </button>
@@ -156,7 +159,7 @@ const Navbar = () => {
                 <span className={`font-serif text-charcoal leading-none tracking-tight transition-all duration-500 ${isScrolled ? 'text-lg md:text-xl' : 'text-xl md:text-3xl'}`}>
                   Alangaram
                 </span>
-                <span className={`font-sans tracking-[0.2em] font-medium uppercase text-charcoal transition-all duration-500 ${isScrolled ? 'text-[6px] md:text-[8px] mt-0.5 md:mt-1' : 'text-[6px] md:text-[9px] mt-1 md:mt-1.5'}`}>
+                <span className={`font-sans tracking-[0.2em] font-medium uppercase text-charcoal transition-all duration-500 ${isScrolled ? 'text-[11px] md:text-[11px] mt-0.5 md:mt-1' : 'text-[11px] md:text-[11px] mt-1 md:mt-1.5'}`}>
                   Imitation Jewellery
                 </span>
               </div>
@@ -184,14 +187,16 @@ const Navbar = () => {
                 {currentUser ? (
                   <>
                     <button 
+                      type="button"
                       onClick={() => setIsUserDropdownOpen(prev => !prev)} 
-                      className="block hover:opacity-70 transition-opacity flex-shrink-0"
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center hover:opacity-70 transition-opacity flex-shrink-0"
                       aria-label="User menu"
+                      aria-expanded={isUserDropdownOpen}
                     >
                       {currentUser.photoURL ? (
                         <img src={currentUser.photoURL} alt="Profile" referrerPolicy="no-referrer" className="w-[18px] h-[18px] md:w-[22px] md:h-[22px] min-w-[18px] md:min-w-[22px] rounded-full object-cover border border-charcoal/20 flex-shrink-0" />
                       ) : (
-                        <div className="w-[18px] h-[18px] md:w-[22px] md:h-[22px] min-w-[18px] md:min-w-[22px] rounded-full bg-charcoal text-white flex items-center justify-center text-[8px] md:text-[10px] font-sans font-bold flex-shrink-0">
+                        <div className="w-[18px] h-[18px] md:w-[22px] md:h-[22px] min-w-[18px] md:min-w-[22px] rounded-full bg-charcoal text-white flex items-center justify-center text-[11px] font-sans font-bold flex-shrink-0">
                           {currentUser.displayName?.charAt(0) || 'U'}
                         </div>
                       )}
@@ -228,7 +233,12 @@ const Navbar = () => {
                   </>
                 ) : (
                   <>
-                    <button onClick={handleSignIn} className="block hover:opacity-70 transition-opacity">
+                    <button
+                      type="button"
+                      onClick={handleSignIn}
+                      aria-label="Sign in with Google"
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center hover:opacity-70 transition-opacity"
+                    >
                       <User strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px]" />
                     </button>
                     {/* Hover Dropdown (Desktop Only) */}
@@ -240,21 +250,25 @@ const Navbar = () => {
                   </>
                 )}
               </div>
-              <Link to="/wishlist" className="relative hover:opacity-70 transition-opacity flex items-center flex-shrink-0">
-                <Heart strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
-                {wishlistCount > 0 && (
-                  <span className="absolute -top-1 -right-1.5 bg-charcoal text-white text-[7px] md:text-[9px] font-bold w-[12px] h-[12px] md:w-[16px] md:h-[16px] rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
-                    {wishlistCount > 9 ? '9+' : wishlistCount}
-                  </span>
-                )}
+              <Link to="/wishlist" aria-label="Wishlist" className="min-w-[40px] min-h-[40px] hover:opacity-70 transition-opacity flex items-center justify-center flex-shrink-0">
+                <span className="relative inline-flex items-center">
+                  <Heart strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
+                  {wishlistCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 bg-charcoal text-white text-[9px] md:text-[10px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
+                      {wishlistCount > 9 ? '9+' : wishlistCount}
+                    </span>
+                  )}
+                </span>
               </Link>
-              <Link to="/cart" className="relative hover:opacity-70 transition-opacity flex items-center flex-shrink-0">
-                <ShoppingBag strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
-                {cartCount > 0 && (
-                  <span className="absolute -top-1 -right-1.5 bg-charcoal text-white text-[7px] md:text-[9px] font-bold w-[12px] h-[12px] md:w-[16px] md:h-[16px] rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
-                    {cartCount > 9 ? '9+' : cartCount}
-                  </span>
-                )}
+              <Link to="/cart" aria-label="Shopping cart" className="min-w-[40px] min-h-[40px] hover:opacity-70 transition-opacity flex items-center justify-center flex-shrink-0 -mr-2">
+                <span className="relative inline-flex items-center">
+                  <ShoppingBag strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px] flex-shrink-0" />
+                  {cartCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 bg-charcoal text-white text-[9px] md:text-[10px] font-bold min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center pointer-events-none flex-shrink-0">
+                      {cartCount > 9 ? '9+' : cartCount}
+                    </span>
+                  )}
+                </span>
               </Link>
             </div>
           </div>
@@ -283,11 +297,13 @@ const Navbar = () => {
         <div className="flex justify-between items-center p-5 border-b border-charcoal/10">
           <Link to="/" onClick={() => setIsMobileMenuOpen(false)} className="flex flex-col items-start">
             <span className="font-serif text-xl text-charcoal leading-none tracking-tight">Alangaram</span>
-            <span className="font-sans text-[7px] tracking-[0.2em] uppercase text-charcoal/70 mt-1">Imitation Jewellery</span>
+            <span className="font-sans text-[11px] tracking-[0.2em] uppercase text-charcoal/70 mt-1">Imitation Jewellery</span>
           </Link>
           <button 
+            type="button"
             onClick={() => setIsMobileMenuOpen(false)}
-            className="text-charcoal hover:opacity-50 transition-opacity p-2 -mr-2"
+            aria-label="Close menu"
+            className="text-charcoal hover:opacity-50 transition-opacity min-w-[40px] min-h-[40px] flex items-center justify-center -mr-2"
           >
             <X size={18} strokeWidth={1.2} />
           </button>
@@ -373,7 +389,7 @@ const Navbar = () => {
 
         {/* Sidebar Footer Accent */}
         <div className="p-6 bg-cream-dark mt-auto border-t border-charcoal/5 space-y-1.5">
-          <p className="text-[9px] uppercase tracking-widest font-sans text-charcoal/50">Customer Care</p>
+          <p className="text-[11px] uppercase tracking-widest font-sans text-charcoal/50">Customer Care</p>
           <a href="mailto:alangaramimitationjewellery@gmail.com" className="text-[11px] font-serif text-charcoal hover:underline block break-all">
             alangaramimitationjewellery@gmail.com
           </a>
