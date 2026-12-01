@@ -7,37 +7,9 @@ import { Package, ChevronRight, Loader2, Clock, CheckCircle2, Truck, XCircle, Ar
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { parsePrice, formatPrice } from '../utils/price';
 import { hasUserReviewedProduct } from '../utils/reviews';
+import { isPaymentNotCompleted, isExpiredUnpaidOrder } from '../utils/orders';
 
-const getOrderAgeMs = (order: any): number => {
-  const now = Date.now();
-  if (order?.createdAt?.toMillis) {
-    return now - order.createdAt.toMillis();
-  }
-  if (typeof order?.createdAt?.toDate === 'function') {
-    return now - order.createdAt.toDate().getTime();
-  }
-  if (order?.createdAt?.seconds) {
-    return now - order.createdAt.seconds * 1000;
-  }
-  if (order?.createdAt) {
-    const t = new Date(order.createdAt).getTime();
-    if (!isNaN(t)) return now - t;
-  }
-  return 0;
-};
-
-export const isPaymentNotCompleted = (order: any): boolean => {
-  if (!order) return false;
-  const isUnpaid = !order.transactionId;
-  const isPendingOrFailed = ['Pending Payment', 'Payment Cancelled', 'Payment Failed'].includes(order.status);
-  if (!isUnpaid || !isPendingOrFailed) return false;
-  return getOrderAgeMs(order) > 30 * 60 * 1000;
-};
-
-export const isExpiredUnpaidOrder = (order: any): boolean => {
-  if (!isPaymentNotCompleted(order)) return false;
-  return getOrderAgeMs(order) > 7 * 24 * 60 * 60 * 1000;
-};
+export { isPaymentNotCompleted, isExpiredUnpaidOrder };
 
 const getPaidDateStr = (order: any): string => {
   if (order?.paidAt) {

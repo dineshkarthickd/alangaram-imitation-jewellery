@@ -6,6 +6,7 @@ import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search, AlertCi
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parsePrice, formatPrice } from '../../utils/price';
+import { isPaymentNotCompleted } from '../../utils/orders';
 
 const formatOrderDateIST = (ts: any): string => {
   if (!ts) return 'N/A';
@@ -20,32 +21,6 @@ const formatOrderDateIST = (ts: any): string => {
   return isNaN(date.getTime())
     ? 'N/A'
     : date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-};
-
-const getOrderAgeMs = (order: any): number => {
-  const now = Date.now();
-  if (order?.createdAt?.toMillis) {
-    return now - order.createdAt.toMillis();
-  }
-  if (typeof order?.createdAt?.toDate === 'function') {
-    return now - order.createdAt.toDate().getTime();
-  }
-  if (order?.createdAt?.seconds) {
-    return now - order.createdAt.seconds * 1000;
-  }
-  if (order?.createdAt) {
-    const t = new Date(order.createdAt).getTime();
-    if (!isNaN(t)) return now - t;
-  }
-  return 0;
-};
-
-const isPaymentNotCompleted = (order: any): boolean => {
-  if (!order) return false;
-  const isUnpaid = !order.transactionId;
-  const isPendingOrFailed = ['Pending Payment', 'Payment Cancelled', 'Payment Failed'].includes(order.status);
-  if (!isUnpaid || !isPendingOrFailed) return false;
-  return getOrderAgeMs(order) > 30 * 60 * 1000;
 };
 
 const AdminManageOrders = () => {
