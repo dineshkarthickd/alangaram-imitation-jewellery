@@ -290,7 +290,9 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                           </span>
                         )}
                       </div>
-                      {Number(selectedAdminProduct.stock) <= 0 ? (
+                      {selectedAdminProduct.archived ? (
+                        <span className="text-[10px] md:text-xs font-medium bg-gray-100 text-gray-600 px-3 py-1 rounded-full whitespace-nowrap">Archived · Stock {selectedAdminProduct.stock}</span>
+                      ) : Number(selectedAdminProduct.stock) <= 0 ? (
                         <span className="text-[10px] md:text-xs font-medium bg-red-100 text-red-700 px-3 py-1 rounded-full whitespace-nowrap">Out of Stock</span>
                       ) : isLowStock(selectedAdminProduct) ? (
                         <span className="text-[10px] md:text-xs font-medium bg-orange-100 text-orange-700 px-3 py-1 rounded-full whitespace-nowrap">Low Stock ({selectedAdminProduct.stock})</span>
@@ -397,7 +399,9 @@ const AdminManageInventory: React.FC<AdminManageInventoryProps> = ({ onEditProdu
                     </div>
                     <div className="text-right min-w-0">
                       <div className="flex items-center justify-end gap-1.5 text-[10px] md:text-xs font-medium">
-                        {Number(product.stock) <= 0 ? (
+                        {product.archived ? (
+                          <span className="text-gray-500">Archived · Stock {product.stock}</span>
+                        ) : Number(product.stock) <= 0 ? (
                           <span className="text-red-600">Out of Stock</span>
                         ) : isLowStock(product) ? (
                           <span className="text-orange-500">Low Stock ({product.stock})</span>
