@@ -221,11 +221,11 @@ export default async function handler(req, res) {
       })
     });
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      console.error('Razorpay order creation error:', data);
-      return res.status(response.status).json(data);
+      console.error(`Razorpay order creation error (${response.status}):`, data);
+      return res.status(502).json({ error: 'Payment could not be started' });
     }
 
     // Update the Firestore order
