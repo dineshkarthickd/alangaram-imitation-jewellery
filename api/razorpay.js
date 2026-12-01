@@ -86,6 +86,25 @@ export default async function handler(req, res) {
       productDocs.set(docId, prodData);
     }
 
+    // 2b. Verify requested item sizes against each product's current sizes
+    for (const item of items) {
+      const docId = String(item.productId ?? item.id);
+      const prodData = productDocs.get(docId);
+      const availableSizes = Array.isArray(prodData.sizes) ? prodData.sizes : [];
+      if (availableSizes.length > 0) {
+        if (!item.size) {
+          return res.status(400).json({
+            error: `Size selection is required for ${prodData.name || docId}`
+          });
+        }
+        if (!availableSizes.includes(item.size)) {
+          return res.status(400).json({
+            error: `Size ${item.size} is no longer available for ${prodData.name || docId}`
+          });
+        }
+      }
+    }
+
     // 3. Price each line: parseAmount(product.finalPrice) * qty
     let itemsSubtotal = 0;
     const repricedItems = items.map(item => {
