@@ -286,11 +286,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = ({ productId, reviews, onRev
                       ))}
                     </div>
                   </div>
-                  {review.isHidden ? (
-                    <p className="text-charcoal/40 text-[11px] md:text-sm italic py-2">This review has been hidden by the store administrator.</p>
-                  ) : (
-                    <p className="text-charcoal/70 text-[12px] md:text-sm leading-relaxed whitespace-pre-wrap">{review.comment}</p>
-                  )}
+                  <p className="text-charcoal/70 text-[12px] md:text-sm leading-relaxed whitespace-pre-wrap">{review.comment}</p>
                 </div>
               ))}
             </div>
