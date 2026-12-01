@@ -78,7 +78,10 @@ export default async function handler(req, res) {
             ? `${detail} (Last failure: ${orderData.failureReason})`
             : orderData.failureReason;
         }
-        if (!existingAlerts.includes('checkout_closed') && !existingAlerts.includes('payment_failed')) {
+        const hasPaymentAttempt =
+          (Array.isArray(orderData.razorpayOrderIds) && orderData.razorpayOrderIds.length > 0) ||
+          Boolean(orderData.razorpayOrderId);
+        if (hasPaymentAttempt && !existingAlerts.includes('checkout_closed') && !existingAlerts.includes('payment_failed')) {
           updates.alertsSent = FieldValue.arrayUnion(event);
           shouldAlert = true;
         }

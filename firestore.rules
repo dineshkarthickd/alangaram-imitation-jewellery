@@ -75,12 +75,15 @@ service cloud.firestore {
     // 4. Orders: 
     // - Customers can create orders for themselves with status 'Pending Payment'
     // - Customers can read their own orders
-    // - Customers can only update status to 'Payment Failed' or 'Payment Timeout'
     // - Admins have full access to read, update, and manage all orders
     match /orders/{orderId} {
       allow create: if request.auth != null &&
         request.auth.uid == request.resource.data.userId &&
         request.resource.data.keys().hasOnly(['orderId','userId','customerInfo','items','totalAmount','shippingCost','status','paymentMode','createdAt']) &&
+        request.resource.data.orderId is string &&
+        request.resource.data.orderId.size() <= 40 &&
+        request.resource.data.customerInfo is map &&
+        request.resource.data.paymentMode == 'RAZORPAY' &&
         request.resource.data.status == 'Pending Payment' &&
         request.resource.data.createdAt == request.time &&
         request.resource.data.items is list &&

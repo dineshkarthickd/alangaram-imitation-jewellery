@@ -146,6 +146,8 @@ To deploy updated rules to Firebase Firestore:
 3. Copy the entire contents of [`firestore.rules`](./firestore.rules) and paste them into the online editor.
 4. Click **Publish** to apply the rules immediately across production.
 
+> **Admin access note:** Admin emails stored in Firestore `settings/admins.emails` must be lowercase so `firestore.rules` (`isAdmin()`) matches `request.auth.token.email.lower()`.
+
 Alternatively, using the Firebase CLI (after logging in):
 ```bash
 firebase deploy --only firestore:rules
