@@ -65,13 +65,14 @@ const Navbar = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isMobileMenuOpen]);
 
-  // Prevent scrolling when mobile menu is open
+  // Prevent scrolling when mobile menu is open without clearing Preloader's lock on initial mount
   useEffect(() => {
-    if (isMobileMenuOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
-    }
+    if (!isMobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow || 'unset';
+    };
   }, [isMobileMenuOpen]);
 
   return (
@@ -176,7 +177,7 @@ const Navbar = () => {
                 </Link>
               )}
               <div 
-                className="relative flex items-center justify-center"
+                className={`relative flex items-center justify-center ${!currentUser ? 'group' : ''}`}
                 tabIndex={0}
                 onBlur={(e) => {
                   if (!e.currentTarget.contains(e.relatedTarget)) {
@@ -242,8 +243,8 @@ const Navbar = () => {
                       <User strokeWidth={1.5} className="w-[16px] h-[16px] md:w-[19px] md:h-[19px]" />
                     </button>
                     {/* Hover Dropdown (Desktop Only) */}
-                    <div className="absolute top-full right-1/2 translate-x-1/2 pt-4 opacity-0 invisible md:group-hover:opacity-100 md:group-hover:visible transition-all duration-300 z-50">
-                      <button onClick={handleSignIn} className="hidden md:block bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 px-5 py-2 rounded-sm text-sm text-charcoal/80 hover:text-charcoal whitespace-nowrap">
+                    <div className="absolute top-full right-1/2 translate-x-1/2 pt-4 opacity-0 invisible pointer-events-none md:group-hover:opacity-100 md:group-hover:visible md:group-hover:pointer-events-auto transition-all duration-300 z-50">
+                      <button type="button" onClick={handleSignIn} className="hidden md:block bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 px-5 py-2 rounded-sm text-sm text-charcoal/80 hover:text-charcoal whitespace-nowrap">
                         Login
                       </button>
                     </div>
