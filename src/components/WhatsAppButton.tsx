@@ -9,7 +9,7 @@ const WhatsAppButton = () => {
       href={whatsappUrl} 
       target="_blank" 
       rel="noopener noreferrer"
-      className="hidden md:flex fixed bottom-8 right-8 z-[100] bg-[#25D366] text-white p-3.5 rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.15)] hover:scale-110 hover:shadow-[0_8px_30px_rgb(0,0,0,0.25)] transition-all duration-300 group items-center justify-center cursor-pointer"
+      className="flex fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 md:bottom-8 md:right-8 z-[100] bg-[#25D366] text-white p-2.5 md:p-3.5 rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.15)] hover:scale-110 hover:shadow-[0_8px_30px_rgb(0,0,0,0.25)] transition-all duration-300 group items-center justify-center cursor-pointer"
       aria-label="Chat with us on WhatsApp"
     >
       <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 md:w-7 md:h-7" xmlns="http://www.w3.org/2000/svg">

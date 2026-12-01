@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { User, ShoppingBag, Menu, X, Heart } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { User, ShoppingBag, Menu, X, Heart, ChevronDown } from 'lucide-react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
@@ -8,11 +8,13 @@ import { useWishlist } from '../context/WishlistContext';
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isProductsMenuOpen, setIsProductsMenuOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
   const { cartCount } = useCart();
   const { wishlistCount } = useWishlist();
   const { currentUser, signInWithGoogle, signOut, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   
   const handleSignIn = async () => {
     try {
@@ -44,6 +46,24 @@ const Navbar = () => {
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  // Close menus on route change
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+    setIsProductsMenuOpen(false);
+  }, [pathname, search]);
+
+  // Close mobile menu on Escape key
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileMenuOpen]);
 
   // Prevent scrolling when mobile menu is open
   useEffect(() => {
@@ -79,27 +99,43 @@ const Navbar = () => {
           <div className="hidden md:flex flex-1 justify-start items-center space-x-8 lg:space-x-10 text-[15px] lg:text-[16px] font-serif tracking-wide font-medium text-charcoal">
             <Link to="/" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:opacity-70 transition-opacity">Home</Link>
             
-            <div className="relative group">
-              <Link to="/products" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:opacity-70 transition-opacity pb-4">
-                Product
+            <div
+              className="relative group flex items-center gap-1"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setIsProductsMenuOpen(false);
+                }
+              }}
+            >
+              <Link to="/products" onClick={() => { setIsProductsMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:opacity-70 transition-opacity py-2">
+                Products
               </Link>
-              <div className="absolute top-full left-0 pt-2 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300">
+              <button
+                type="button"
+                aria-expanded={isProductsMenuOpen}
+                aria-label="Toggle Products categories"
+                onClick={() => setIsProductsMenuOpen(prev => !prev)}
+                className="p-1 hover:opacity-70 transition-opacity"
+              >
+                <ChevronDown size={14} className={`transition-transform duration-200 ${isProductsMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+              <div className={`absolute top-full left-0 pt-2 transition-all duration-300 group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible ${isProductsMenuOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}`}>
                 <div className="bg-white/95 backdrop-blur-md shadow-sm border border-gold-light/30 flex flex-col min-w-[220px] py-3 rounded-sm">
-                  <Link to="/products?category=forming" className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=forming" onClick={() => setIsProductsMenuOpen(false)} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Forming Jewellery
                   </Link>
-                  <Link to="/products?category=imitation" className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=imitation" onClick={() => setIsProductsMenuOpen(false)} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Imitation Jewellery
                   </Link>
-                                    <Link to="/products?category=Gold Plating" className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                  <Link to="/products?category=Gold Plating" onClick={() => setIsProductsMenuOpen(false)} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
                     Gold Plating Jewellery
                   </Link>
-<Link to="/products?category=combo" className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
-                      Combo Jewellery
-                    </Link>
-                  </div>
+                  <Link to="/products?category=combo" onClick={() => setIsProductsMenuOpen(false)} className="px-6 py-2.5 hover:bg-cream transition-colors text-sm text-charcoal/80 hover:text-charcoal">
+                    Combo Jewellery
+                  </Link>
                 </div>
               </div>
+            </div>
               
               {currentUser && (
                 <Link to="/my-orders" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:opacity-70 transition-opacity whitespace-nowrap">
@@ -238,6 +274,7 @@ const Navbar = () => {
 
       {/* 2. The Glass Sidebar Panel */}
       <div 
+        inert={!isMobileMenuOpen}
         className={`fixed top-0 left-0 h-full w-[75%] max-w-[300px] bg-cream shadow-2xl z-[100] flex flex-col md:hidden transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
@@ -293,6 +330,10 @@ const Navbar = () => {
               My Orders
             </Link>
           )}
+
+          <Link to="/contact" onClick={() => setIsMobileMenuOpen(false)} className="text-lg font-serif text-charcoal hover:text-gold transition-colors mt-2 block">
+            Contact
+          </Link>
 
           {/* Mobile Auth Button */}
           <div className="pt-5 mt-2 border-t border-charcoal/10">
