@@ -1,13 +1,49 @@
+import { useState, useEffect } from 'react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { Trash2, ArrowRight, Minus, Plus, } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../config/firebase';
 import { formatPrice } from '../utils/price';
 
 const Cart = () => {
   const { cartItems, removeFromCart, updateQuantity, cartTotal } = useCart();
   const { currentUser, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
+  const [liveProducts, setLiveProducts] = useState<Record<string, any>>({});
+
+  useEffect(() => {
+    let isMounted = true;
+    const uniqueIds = Array.from(new Set(cartItems.map(item => String(item.productId || item.id))));
+    if (uniqueIds.length === 0) return;
+
+    const fetchLiveProducts = async () => {
+      const liveMap: Record<string, any> = {};
+      await Promise.all(
+        uniqueIds.map(async (prodId) => {
+          try {
+            const snap = await getDoc(doc(db, 'products', prodId));
+            if (snap.exists()) {
+              liveMap[prodId] = snap.data();
+            }
+          } catch (err) {
+            console.error(`Failed to fetch live product ${prodId}:`, err);
+          }
+        })
+      );
+      if (isMounted) {
+        setLiveProducts(liveMap);
+      }
+    };
+
+    fetchLiveProducts();
+    return () => { isMounted = false; };
+  }, [cartItems]);
+
+  const hasUnavailableItems = cartItems.some(
+    item => liveProducts[String(item.productId || item.id)]?.archived === true
+  );
 
   if (cartItems.length === 0) {
     return (
@@ -36,7 +72,10 @@ const Cart = () => {
         {/* Cart Items List */}
         <div className="flex-1 min-w-0">
           <div className="space-y-6 md:space-y-8">
-            {cartItems.map(item => (
+            {cartItems.map(item => {
+              const live = liveProducts[String(item.productId || item.id)];
+              const isArchived = live?.archived === true;
+              return (
               <div key={item.id} className="flex gap-4 md:gap-6 py-4 md:py-6 border-b border-charcoal/10 group min-w-0">
                 {/* Item Image */}
                 <Link to={`/product/${item.productId || item.id}`} className="w-24 md:w-32 aspect-[4/5] bg-cream rounded-lg overflow-hidden flex-shrink-0">
@@ -56,6 +95,11 @@ const Cart = () => {
                         </p>
                       )}
                       <p className="text-[#C4A47C] font-medium text-[13px] md:text-base">₹ {formatPrice(item.price)}</p>
+                      {isArchived && (
+                        <p className="mt-1.5 inline-block bg-red-900/90 text-white text-[10px] font-bold tracking-[0.15em] px-2 py-0.5 uppercase rounded-sm">
+                          No longer available
+                        </p>
+                      )}
                     </div>
                     <button 
                       onClick={() => removeFromCart(item.id)}
@@ -82,9 +126,9 @@ const Cart = () => {
                         type="button"
                         onClick={() => updateQuantity(item.id, item.quantity + 1)}
                         aria-label="Increase quantity"
-                        disabled={item.stock != null && item.quantity >= item.stock}
-                        className={`text-charcoal/60 hover:text-charcoal min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors ${item.stock != null && item.quantity >= item.stock ? 'opacity-30 cursor-not-allowed' : ''}`}
-                        title={item.stock != null && item.quantity >= item.stock ? `Only ${item.stock} in stock` : undefined}
+                        disabled={isArchived || (item.stock != null && item.quantity >= item.stock)}
+                        className={`text-charcoal/60 hover:text-charcoal min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors ${(isArchived || (item.stock != null && item.quantity >= item.stock)) ? 'opacity-30 cursor-not-allowed' : ''}`}
+                        title={isArchived ? 'No longer available' : (item.stock != null && item.quantity >= item.stock ? `Only ${item.stock} in stock` : undefined)}
                       >
                         <Plus size={12} className="md:w-[14px] md:h-[14px]" />
                       </button>
@@ -92,7 +136,8 @@ const Cart = () => {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
         
@@ -117,8 +162,17 @@ const Cart = () => {
               <span className="font-serif text-xl md:text-2xl text-charcoal">₹ {cartTotal.toLocaleString('en-IN')}</span>
             </div>
             
+            {hasUnavailableItems && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-4 text-center font-medium">
+                Remove unavailable items to proceed to checkout.
+              </p>
+            )}
+
             <button 
+              type="button"
+              disabled={hasUnavailableItems}
               onClick={async () => {
+                if (hasUnavailableItems) return;
                 if (!currentUser) {
                   try {
                     await signInWithGoogle();
@@ -132,7 +186,7 @@ const Cart = () => {
                   navigate('/checkout');
                 }
               }}
-              className="btn-luxury btn-luxury-solid w-full py-3 md:py-4 flex items-center justify-center gap-2 text-[11px] md:text-[13px]"
+              className="btn-luxury btn-luxury-solid w-full py-3 md:py-4 flex items-center justify-center gap-2 text-[11px] md:text-[13px] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {currentUser ? 'Proceed to Checkout' : 'Sign in to Checkout'} <ArrowRight size={14} className="md:w-[16px] md:h-[16px]" />
             </button>
