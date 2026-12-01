@@ -125,7 +125,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // 2. Save changes to both LocalStorage and Cloud
   useEffect(() => {
-    localStorage.setItem('alangaram_cart', JSON.stringify(cartItems));
+    try {
+      localStorage.setItem('alangaram_cart', JSON.stringify(cartItems));
+    } catch {}
     if (currentUser && isCloudSynced) {
       setDoc(doc(db, 'users', currentUser.uid), { cart: cartItems }, { merge: true }).catch(err => {
         console.error("Failed to save cart to cloud:", err);

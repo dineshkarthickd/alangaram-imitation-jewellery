@@ -116,7 +116,9 @@ export const WishlistProvider = ({ children }: { children: ReactNode }) => {
 
   // 2. Save changes to both LocalStorage and Cloud (if logged in & synced)
   useEffect(() => {
-    localStorage.setItem('alangaram_wishlist', JSON.stringify(wishlistItems));
+    try {
+      localStorage.setItem('alangaram_wishlist', JSON.stringify(wishlistItems));
+    } catch {}
     if (currentUser && isCloudSynced) {
       setDoc(doc(db, 'users', currentUser.uid), { wishlist: wishlistItems }, { merge: true }).catch(err => {
         console.error("Failed to save wishlist to cloud:", err);
