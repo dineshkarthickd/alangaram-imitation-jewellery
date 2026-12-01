@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, updateDoc, serverTimestamp, arrayUnion } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, limit, doc, getDoc, getDocs, startAfter, where, updateDoc, serverTimestamp, arrayUnion, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { Loader2, ArrowLeft, PackageOpen, ChevronDown, Download, Search, AlertCircle } from 'lucide-react';
@@ -46,6 +46,12 @@ const fetchProductSkus = async (items: any[]): Promise<Record<string, string>> =
 const AdminManageOrders = () => {
   const { currentUser } = useAuth();
   const [adminOrders, setAdminOrders] = useState<any[]>([]);
+  const [olderOrders, setOlderOrders] = useState<any[]>([]);
+  const [searchedOrders, setSearchedOrders] = useState<any[]>([]);
+  const [liveLastDoc, setLiveLastDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [olderLastDoc, setOlderLastDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreOrders, setHasMoreOrders] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [selectedAdminOrder, setSelectedAdminOrder] = useState<any>(null);
   const [resolvedSkus, setResolvedSkus] = useState<Record<string, string>>({});
   const [fetchingProducts, setFetchingProducts] = useState(false);
@@ -54,6 +60,7 @@ const AdminManageOrders = () => {
   const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('Paid only');
   const [searchQuery, setSearchQuery] = useState('');
+  const lastRemoteSearchRef = useRef<string>('');
 
   const selectedOrderId = selectedAdminOrder?.id;
   const selectedOrderItemsRef = useRef<any[]>([]);
@@ -89,6 +96,8 @@ const AdminManageOrders = () => {
     const unsubscribe = onSnapshot(q, (snap) => {
       const loaded = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       setAdminOrders(loaded);
+      setLiveLastDoc(snap.docs[snap.docs.length - 1] || null);
+      setHasMoreOrders(prev => (olderLastDoc ? prev : snap.docs.length === 200));
       setFetchingProducts(false);
       setSelectedAdminOrder((prev: any) => {
         if (!prev) return null;
@@ -102,7 +111,75 @@ const AdminManageOrders = () => {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [olderLastDoc]);
+
+  const loadOlderOrders = async () => {
+    const cursor = olderLastDoc || liveLastDoc;
+    if (!cursor || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const olderQ = query(
+        collection(db, 'orders'),
+        orderBy('createdAt', 'desc'),
+        startAfter(cursor),
+        limit(200)
+      );
+      const snap = await getDocs(olderQ);
+      const loaded = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      setOlderOrders(prev => {
+        const seen = new Set(prev.map(o => o.id));
+        const next = [...prev];
+        for (const ord of loaded) {
+          if (!seen.has(ord.id)) {
+            seen.add(ord.id);
+            next.push(ord);
+          }
+        }
+        return next;
+      });
+      if (snap.docs.length > 0) {
+        setOlderLastDoc(snap.docs[snap.docs.length - 1]);
+      }
+      setHasMoreOrders(snap.docs.length === 200);
+    } catch (err) {
+      console.error('Error loading older orders:', err);
+      setGlobalError('Failed to load older orders.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      lastRemoteSearchRef.current = '';
+      setSearchedOrders([]);
+      return;
+    }
+    const qLower = trimmed.toLowerCase();
+    const matchesOrderList = (ord: any) =>
+      (ord.orderId || '').toLowerCase().includes(qLower) ||
+      (ord.customerInfo?.name || '').toLowerCase().includes(qLower) ||
+      (ord.customerInfo?.phone || '').toLowerCase().includes(qLower);
+
+    const anyLoadedMatch =
+      adminOrders.some(matchesOrderList) || olderOrders.some(matchesOrderList);
+    if (anyLoadedMatch || lastRemoteSearchRef.current === trimmed) {
+      return;
+    }
+
+    lastRemoteSearchRef.current = trimmed;
+    let active = true;
+    getDocs(query(collection(db, 'orders'), where('orderId', '==', trimmed)))
+      .then(snap => {
+        if (!active) return;
+        setSearchedOrders(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      })
+      .catch(err => {
+        console.error('Order ID fallback lookup failed:', err);
+      });
+    return () => { active = false; };
+  }, [searchQuery, adminOrders, olderOrders]);
 
   const handleDownloadInvoice = async (order: any) => {
     try {
@@ -501,7 +578,19 @@ const AdminManageOrders = () => {
     );
   };
 
-  const displayedOrders = adminOrders.filter(order => {
+  const allCombinedOrders = (() => {
+    const seen = new Set<string>();
+    const combined: any[] = [];
+    for (const o of [...adminOrders, ...olderOrders, ...searchedOrders]) {
+      if (!seen.has(o.id)) {
+        seen.add(o.id);
+        combined.push(o);
+      }
+    }
+    return combined;
+  })();
+
+  const displayedOrders = allCombinedOrders.filter(order => {
     let matchesStatus = true;
     if (statusFilter === 'Paid only') {
       matchesStatus = Boolean(order.transactionId);
@@ -512,7 +601,11 @@ const AdminManageOrders = () => {
     } else if (statusFilter !== 'All Orders') {
       matchesStatus = order.status === statusFilter;
     }
-    const matchesSearch = !searchQuery || (order.orderId || '').toLowerCase().includes(searchQuery.toLowerCase());
+    const qLower = searchQuery.trim().toLowerCase();
+    const matchesSearch = !qLower ||
+      (order.orderId || '').toLowerCase().includes(qLower) ||
+      (order.customerInfo?.name || '').toLowerCase().includes(qLower) ||
+      (order.customerInfo?.phone || '').toLowerCase().includes(qLower);
     return matchesStatus && matchesSearch;
   });
 
@@ -589,7 +682,7 @@ const AdminManageOrders = () => {
           </div>
           <input
             type="text"
-            placeholder="Search by Order ID..."
+            placeholder="Search by Order ID, name, or phone..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-white border border-charcoal/10 rounded-xl pl-10 md:pl-12 pr-4 py-2.5 md:py-3 text-[10px] md:text-sm text-charcoal outline-none focus:border-[#C4A47C] transition-colors shadow-sm"
@@ -1008,6 +1101,19 @@ const AdminManageOrders = () => {
                 </div>
               </button>
             ))
+          )}
+          {hasMoreOrders && !searchQuery.trim() && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={loadOlderOrders}
+                disabled={loadingOlder}
+                className="px-6 py-2.5 bg-white border border-charcoal/20 hover:border-[#C4A47C] text-charcoal rounded-lg text-xs md:text-sm font-medium transition-colors flex items-center gap-2 disabled:opacity-50 shadow-sm"
+              >
+                {loadingOlder && <Loader2 size={14} className="animate-spin text-[#C4A47C]" />}
+                {loadingOlder ? 'Loading...' : 'Load older orders'}
+              </button>
+            </div>
           )}
         </div>
       )}
